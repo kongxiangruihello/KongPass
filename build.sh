@@ -14,7 +14,8 @@ for arch in arm64 x86_64; do
     cp "$(swift build -c release --arch "$arch" --show-bin-path)/KongPass" ".build/KongPass-$arch"
 done
 lipo -create .build/KongPass-arm64 .build/KongPass-x86_64 -output "$bin"
-lipo -verify_arch arm64 x86_64 "$bin"
+lipo -info "$bin"
+lipo "$bin" -verify_arch arm64 x86_64
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -41,4 +42,5 @@ if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
     kill "$pid"
 fi
 ditto -c -k --keepParent "$app" "dist/KongPass-$version.zip"
+unzip -tq "dist/KongPass-$version.zip"
 (cd dist && shasum -a 256 "KongPass-$version.zip" > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
