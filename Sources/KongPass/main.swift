@@ -101,7 +101,7 @@ struct Gate: View {
                 if p.runModal() == .OK { s.restore = p.url }
             }.buttonStyle(.link)
             if s.busy { ProgressView().controlSize(.small) }
-            Text("0.8.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("0.9.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
         }
         .onAppear {
             if let handle = try? FileHandle(forReadingFrom: s.file) {
@@ -127,6 +127,8 @@ struct LibraryView: View {
     @State private var selected: UUID?
     @State private var query = ""
     @State private var importing = false
+    @State private var moving = false
+    @State private var sourceCategory = ""
     @State private var recovering = false
     @State private var syncSheet = false
     @State private var draft: Item?
@@ -150,11 +152,13 @@ struct LibraryView: View {
         return s.save(list)
     }
     var body: some View {
-        let rows = s.catalog.results(query,filter:filter,favorites:favoritesFirst)
+        let rows = s.catalog.results(query,filter:filter,favorites:favoritesFirst,recent:s.recent.ids)
         NavigationSplitView {
             List(selection: $filter) {
                 Section("本地保险箱") {
                     Label("全部项目",systemImage:"square.grid.2x2").badge(s.items.count).tag("*")
+                    Label("最近使用",systemImage:"clock").tag("recent")
+                    Label("重复账户",systemImage:"square.on.square").badge(s.catalog.duplicates.count).tag("duplicates")
                     Label("收藏",systemImage:"star").badge(s.catalog.counts["+",default:0]).tag("+")
                 }
                 SecuritySection(audit:s.audit)
@@ -165,12 +169,13 @@ struct LibraryView: View {
                 }
                 if !tags.isEmpty {
                     Section("标签") {
-                        ForEach(tags,id: \.self) { t in Label(t,systemImage:"tag").badge(s.catalog.counts["t:" + t,default:0]).tag("t:" + t) }
+                        ForEach(tags,id: \.self) { t in Label { Text(verbatim:t) } icon: { Image(systemName:"tag.fill").foregroundStyle(accent(t)) }.badge(s.catalog.counts["t:" + t,default:0]).tag("t:" + t) }
                     }
                 }
                 Section("分类") {
                     ForEach(categories,id: \.self) { name in
                         Label(name,systemImage:"folder").badge(s.catalog.counts["c:" + name,default:0]).tag("c:" + name)
+                            .contextMenu { Button("批量更改分类…") { sourceCategory = name; moving = true }.disabled(s.catalog.counts["c:" + name,default:0] == 0) }
                     }
                 }
             }
@@ -190,12 +195,13 @@ struct LibraryView: View {
             Divider()
             List(rows,selection:$selected) { item in
                 HStack {
-                    item.info.type.badge(34)
+                    SiteBadge(item:item,side:36)
                     VStack(alignment:.leading,spacing:4) {
                         Text(item.name).font(.headline)
                         Text(item.login.isEmpty ? item.info.type.title + " · " + item.category : item.login).font(.callout).foregroundStyle(.secondary)
                     }.lineLimit(1)
                     Spacer()
+                    if s.catalog.duplicates.contains(item.id) { Image(systemName:"square.on.square").foregroundStyle(.indigo).help("疑似重复账户") }
                     if s.audit.flagged.contains(item.id) { Image(systemName:"exclamationmark.triangle").foregroundStyle(.orange).help("请查看安全提示") }
                     if item.star { Image(systemName:"star.fill").foregroundStyle(.orange) }
                 }.padding(.vertical,5).tag(item.id)
@@ -239,6 +245,10 @@ struct LibraryView: View {
             if let id = s.requested {
                 filter = "*"; query = ""; selected = id; s.requested = nil
             }
+        }
+        .onChange(of:selected) { _,id in if let id { s.visit(id) } }
+        .sheet(isPresented:$moving) {
+            CategoryRename(s:s,source:sourceCategory) { name in filter = "c:" + name; query = ""; selected = nil }
         }
         .sheet(isPresented:$recovering) {
             RecoveryView(s:s) { id in

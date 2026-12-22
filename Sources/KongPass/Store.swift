@@ -4,6 +4,24 @@ import CryptoKit
 import VaultCore
 
 @MainActor final class Store: ObservableObject {
+    @Published private(set) var recent = RecentAccounts()
+    func visit(_ id: UUID) {
+        tick()
+        if box != nil, catalog.item(id)?.info.type == .login, recent.ids.first != id { recent.visit(id) }
+    }
+    func combine(_ primary: Item, _ other: Item) -> Bool {
+        tick()
+        guard let recovery, !syncing, let a = catalog.item(primary.id), let b = catalog.item(other.id),
+              a == primary, b == other else { return false }
+        do {
+            let merged = try AccountKey.merge(keeping:a,removing:b)
+            _ = try recovery.discard(b)
+            guard save(items.filter { $0.id != b.id }.map { $0.id == a.id ? merged : $0 }) else { return false }
+            clear()
+            message("已合并，另一项保存在回收站")
+            return true
+        } catch { self.error = "合并失败，请检查验证码密钥和磁盘空间。"; return false }
+    }
     @Published var requested: UUID?
     @Published var shortcutReady = false
     @Published private(set) var catalog = Catalog([])
@@ -39,6 +57,7 @@ import VaultCore
         operation = UUID()
         box = nil
         snapshot = nil
+        recent = RecentAccounts()
         requested = nil
         catalog = Catalog([])
         biometric = false

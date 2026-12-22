@@ -28,6 +28,16 @@ struct Overview: View {
                     }
                     Spacer()
                 }
+                if !catalog.duplicates.isEmpty {
+                    Button { filter("duplicates") } label: {
+                        HStack {
+                            Label("核对重复账户",systemImage:"square.on.square")
+                            Spacer()
+                            Text("\(catalog.duplicates.count) 项")
+                            Image(systemName:"chevron.right")
+                        }.padding(12).background(.indigo.opacity(0.09),in:RoundedRectangle(cornerRadius:12))
+                    }.buttonStyle(.plain)
+                }
                 HStack(spacing:10) {
                     metric("全部项目","square.grid.2x2.fill",catalog.items.count,"*",.teal)
                     metric("收藏","star.fill",catalog.counts["+",default:0],"+",.orange)

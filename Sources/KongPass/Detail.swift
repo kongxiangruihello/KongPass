@@ -61,7 +61,7 @@ struct Detail: View {
         ScrollView {
             VStack(alignment:.leading,spacing:18) {
                 HStack(spacing:12) {
-                    kind.badge(48)
+                    SiteBadge(item:item,side:52)
                     VStack(alignment:.leading,spacing:5) {
                         Text(verbatim:item.name).font(.title2.bold())
                         Text(kind.title + "  ·  " + item.category).foregroundStyle(.secondary)
@@ -71,9 +71,16 @@ struct Detail: View {
                         .labelStyle(.iconOnly).foregroundStyle(.orange)
                     Button("编辑",action:edit).keyboardShortcut("e")
                 }
+                .padding(14).background(kind.tint.opacity(0.07),in:RoundedRectangle(cornerRadius:16))
+                if s.catalog.duplicates.contains(item.id) { MergePanel(s:s,item:item) }
                 Issues(item:item,audit:s.audit)
                 if !item.info.tags.isEmpty {
-                    Text(item.info.tags.map { "#" + $0 }.joined(separator:"   ")).font(.callout).foregroundStyle(kind.tint)
+                    LazyVGrid(columns:[GridItem(.adaptive(minimum:88),alignment:.leading)],alignment:.leading) {
+                        ForEach(item.info.tags,id:\.self) { tag in
+                            Text(verbatim:tag).font(.callout.weight(.medium)).foregroundStyle(accent(tag))
+                                .padding(.horizontal,10).padding(.vertical,5).background(accent(tag).opacity(0.12),in:Capsule())
+                        }
+                    }
                 }
                 VStack(spacing:1) {
                     if !item.login.isEmpty { ValueRow(store:s,label:"用户名",value:item.login) }
@@ -150,6 +157,7 @@ struct Editor: View {
                         }
                     }
                     if kind == .login || kind == .license { TextField("网站",text:$item.site) }
+                    if kind == .login && Site(item.site,saved:true) != nil { IconPicker(item:$item) }
                     if kind == .memo {
                         TextField("笔记正文",text:$item.note,axis:.vertical).lineLimit(6...16).autocorrectionDisabled()
                     }

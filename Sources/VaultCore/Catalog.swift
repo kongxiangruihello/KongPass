@@ -8,7 +8,14 @@ public struct Catalog {
     public let tags: [String]
     public let fileBytes: Int
     public let counts: [String:Int]
-    private let text: [String]
+    private let text: [NSString]
+    private let favoritesOnly: [Int]
+    private let duplicateGroups: [AccountKey:[UUID]]
+    public let duplicates: Set<UUID>
+    public func peers(_ item: Item) -> [Item] {
+        guard let key = AccountKey(item) else { return [] }
+        return (duplicateGroups[key] ?? []).filter { $0 != item.id }.compactMap { self.item($0) }
+    }
     private let alphabetical: [Int]
     private let pinned: [Int]
     private let byID: [UUID:Int]
@@ -24,10 +31,12 @@ public struct Catalog {
         var labels = Set<String>()
         var tally = ["*":list.count]
         var lookup = [UUID:Int]()
-        var fields = [String]()
+        var fields = [NSString]()
+        var accounts = [AccountKey:[UUID]]()
         fields.reserveCapacity(list.count)
         for (n,i) in list.enumerated() {
             lookup[i.id] = n
+            if let key = AccountKey(i) { accounts[key,default:[]].append(i.id) }
             groups.insert(i.category)
             tally["c:" + i.category,default:0] += 1
             tally["k:" + i.info.type.rawValue,default:0] += 1
@@ -37,8 +46,11 @@ public struct Catalog {
                 labels.insert(tag)
                 tally["t:" + tag,default:0] += 1
             }
-            fields.append(Self.fold(i.searchable.joined(separator:"\u{1f}")))
+            fields.append(Self.fold(i.searchable.joined(separator:"\u{1f}")).precomposedStringWithCanonicalMapping as NSString)
         }
+        let matches = accounts.filter { $0.value.count > 1 }
+        duplicateGroups = matches
+        duplicates = Set(matches.values.flatMap { $0 })
         byID = lookup
         categories = groups.sorted()
         tags = labels.sorted()
@@ -49,11 +61,13 @@ public struct Catalog {
             return cmp == .orderedSame ? a < b : cmp == .orderedAscending
         }
         alphabetical = sorted
-        pinned = sorted.filter { list[$0].star } + sorted.filter { !list[$0].star }
+        favoritesOnly = sorted.filter { list[$0].star }
+        pinned = favoritesOnly + sorted.filter { !list[$0].star }
     }
     public func item(_ id: UUID) -> Item? { byID[id].map { items[$0] } }
     public func accepts(_ item: Item, filter: String?) -> Bool {
         switch filter {
+        case "duplicates": return duplicates.contains(item.id)
         case "risk": return audit.flagged.contains(item.id)
         case "weak": return audit.weak.contains(item.id)
         case "reuse": return audit.reused.contains(item.id)
@@ -62,13 +76,24 @@ public struct Catalog {
         default: return item.included(in:filter)
         }
     }
-    public func results(_ query: String, filter: String? = nil, favorites: Bool = false) -> [Item] {
-        let words = Self.fold(query).split(whereSeparator: { $0.isWhitespace }).map(String.init)
-        let order = favorites ? pinned : alphabetical
-        return order.compactMap { n -> Item? in
-            guard accepts(items[n],filter:filter), words.allSatisfy({ text[n].contains($0) }) else { return nil }
-            return items[n]
+    public func results(_ query: String, filter: String? = nil, favorites: Bool = false,
+                        limit: Int = .max, recent: [UUID] = []) -> [Item] {
+        guard limit > 0 else { return [] }
+        let words = Self.fold(query).precomposedStringWithCanonicalMapping.split(whereSeparator: { $0.isWhitespace })
+            .map(String.init).sorted { $0.utf8.count > $1.utf8.count }
+        let order: [Int]
+        if filter == "recent" { order = recent.compactMap { byID[$0] } }
+        else if filter == "+" { order = favoritesOnly }
+        else { order = favorites ? pinned : alphabetical }
+        let all = filter == nil || filter == "*" || filter == "+" || filter == "recent"
+        var output = [Item]()
+        for n in order {
+            if !all && !accepts(items[n],filter:filter) { continue }
+            if !words.isEmpty && !words.allSatisfy({ text[n].range(of:$0,options:.literal).location != NSNotFound }) { continue }
+            output.append(items[n])
+            if output.count >= limit { break }
         }
+        return output
     }
 }
 
