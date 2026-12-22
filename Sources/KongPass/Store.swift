@@ -145,7 +145,7 @@ import VaultCore
             message("已移入本机回收站")
             return true
         } catch {
-            error = "无法写入加密回收站，项目仍保留在保险箱。"
+            self.error = "无法写入加密回收站，项目仍保留在保险箱。"
             return false
         }
     }
