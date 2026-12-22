@@ -78,10 +78,11 @@ struct Gate: View {
         again = ""
     }
     var body: some View {
-        VStack(spacing: 17) {
-            Image(systemName: "lock.shield.fill").font(.system(size: 62)).foregroundStyle(.teal.gradient)
-            Text("KongPass").font(.system(size: 32, weight: .bold, design: .rounded))
-            Text(s.restore?.lastPathComponent ?? (creating ? "创建本地保险箱" : "个人保险箱已锁定")).foregroundStyle(.secondary)
+        HStack(spacing:46) {
+            WelcomePanel(s:s)
+            VStack(spacing:15) {
+            VaultMenu(s:s)
+            Text(s.restore?.lastPathComponent ?? (creating ? "创建本地保险箱" : "解锁保险箱")).font(.headline).lineLimit(2)
             SecureField(s.restore == nil ? "主密码" : "备份对应的主密码", text: $pass)
             if creating {
                 SecureField("确认主密码", text: $again)
@@ -90,31 +91,41 @@ struct Gate: View {
             Button(s.restore != nil ? "验证并恢复" : creating ? "创建保险箱" : "解锁") {
                 if s.restore != nil && s.exists { confirm = true } else { submit() }
             }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                .disabled(pass.isEmpty || (creating && (pass.count < 12 || pass != again)))
+                .disabled(pass.isEmpty || (creating && (pass.count < 12 || !pass.utf8.elementsEqual(again.utf8))))
+            if s.restore != nil {
+                Button("仅验证备份，不写入") {
+                    s.authenticate(pass,verifyOnly:true)
+                    pass = ""
+                }.disabled(pass.isEmpty)
+            }
             if s.restore == nil && canTouch {
                 Button("使用 Touch ID", systemImage: "touchid") { s.authenticate("", touch: true) }
             }
             Button(s.restore == nil ? "从加密备份恢复…" : "取消恢复") {
-                pass = ""; again = ""
+                pass = ""; again = ""; s.gateNotice = ""
                 if s.restore != nil { s.restore = nil; return }
                 let p = NSOpenPanel()
-                if p.runModal() == .OK { s.restore = p.url }
+                let token = s.generation
+                if p.runModal() == .OK, s.generation == token { s.restore = p.url }
             }.buttonStyle(.link)
             if s.busy { ProgressView().controlSize(.small) }
-            Text("0.9.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("1.0.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            }.textFieldStyle(.roundedBorder).frame(width:310).padding(30)
+                .background(.regularMaterial,in:RoundedRectangle(cornerRadius:24))
+                .shadow(color:.black.opacity(0.06),radius:18,y:9)
         }
         .onAppear {
             if let handle = try? FileHandle(forReadingFrom: s.file) {
                 defer { try? handle.close() }
                 if let header = try? handle.read(upToCount: 52), let salt = try? Box.getSalt(header) {
-                    canTouch = Finger.enabled(salt)
+                    canTouch = Finger.enabled(salt,in:s.slot.folder)
                 }
             }
         }
-        .controlSize(.large).frame(width: 330).disabled(s.busy)
+        .controlSize(.large).disabled(s.busy)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(LinearGradient(colors: [.teal.opacity(0.10),.clear,.blue.opacity(0.05)], startPoint: .topLeading, endPoint: .bottomTrailing))
-        .alert("用备份替换当前保险箱？", isPresented: $confirm) {
+        .alert("用备份替换「\(s.slot.name)」？", isPresented: $confirm) {
             Button("取消", role: .cancel) {}
             Button("恢复", role: .destructive) { submit() }
         } message: { Text("验证通过后，当前文件会先另存于保险箱目录。恢复不会合并记录。") }
@@ -127,6 +138,7 @@ struct LibraryView: View {
     @State private var selected: UUID?
     @State private var query = ""
     @State private var importing = false
+    @State private var passwordSheet = false
     @State private var moving = false
     @State private var sourceCategory = ""
     @State private var recovering = false
@@ -155,7 +167,12 @@ struct LibraryView: View {
         let rows = s.catalog.results(query,filter:filter,favorites:favoritesFirst,recent:s.recent.ids)
         NavigationSplitView {
             List(selection: $filter) {
-                Section("本地保险箱") {
+                Section {
+                    VaultMenu(s:s)
+                    Button("修改主密码…",systemImage:"key.horizontal") { passwordSheet = true }
+                        .buttonStyle(.plain).disabled(s.busy || s.syncing || s.updating)
+                } header: { Text("本机保险箱") }
+                Section("浏览") {
                     Label("全部项目",systemImage:"square.grid.2x2").badge(s.items.count).tag("*")
                     Label("最近使用",systemImage:"clock").tag("recent")
                     Label("重复账户",systemImage:"square.on.square").badge(s.catalog.duplicates.count).tag("duplicates")
@@ -180,7 +197,7 @@ struct LibraryView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                VStack(alignment:.leading, spacing:14) {
+                VStack(alignment:.leading, spacing:10) {
                     Button("回收站与历史…",systemImage:"clock.arrow.circlepath") { recovering = true }
                     Button("手动同步…",systemImage:"arrow.triangle.2.circlepath") { syncSheet = true }
                     Button("导入账户 CSV…",systemImage:"square.and.arrow.down") { importing = true }
@@ -188,7 +205,7 @@ struct LibraryView: View {
                     SettingsLink { Label("偏好设置", systemImage:"gearshape") }
                     Text("闲置 \(Privacy.timeout(minutes)) 分钟自动锁定").font(.caption).foregroundStyle(.secondary)
                 }.buttonStyle(.plain).padding()
-            }.navigationSplitViewColumnWidth(min: 165, ideal: 190)
+            }.navigationSplitViewColumnWidth(min: 180, ideal: 204)
         } content: {
             VStack(spacing:0) {
             SearchHeader(text:$query,favorites:$favoritesFirst,count:rows.count)
@@ -218,7 +235,7 @@ struct LibraryView: View {
                     _ = update(changed)
                 }, delete:{ deleting = i }).id(i.id)
             } else {
-                Overview(catalog:s.catalog,filter:{ key in
+                Overview(name:s.slot.name,catalog:s.catalog,filter:{ key in
                     filter = key; query = ""; selected = nil
                 },create:{ create(.login) },migrate:{ importing = true })
             }
@@ -247,6 +264,7 @@ struct LibraryView: View {
             }
         }
         .onChange(of:selected) { _,id in if let id { s.visit(id) } }
+        .sheet(isPresented:$passwordSheet) { PasswordSheet(s:s) }
         .sheet(isPresented:$moving) {
             CategoryRename(s:s,source:sourceCategory) { name in filter = "c:" + name; query = ""; selected = nil }
         }

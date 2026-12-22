@@ -9,12 +9,12 @@ public enum Finger {
         let peer: Data
         let wrapped: Data
     }
-    public static func file(_ salt: Data) -> URL {
+    public static func file(_ salt: Data, in folder: URL = VaultSlot.root) -> URL {
         let id = salt.map { String(format: "%02x", $0) }.joined()
-        return URL.applicationSupportDirectory.appendingPathComponent("KongPass/touch-\(id).json")
+        return folder.appendingPathComponent("touch-\(id).json")
     }
-    public static func enabled(_ salt: Data) -> Bool {
-        FileManager.default.fileExists(atPath: file(salt).path)
+    public static func enabled(_ salt: Data, in folder: URL = VaultSlot.root) -> Bool {
+        FileManager.default.fileExists(atPath: file(salt,in:folder).path)
     }
     public static var problem: String? {
         let context = LAContext()
@@ -53,8 +53,8 @@ public enum Finger {
             authenticating: box.salt).combined else { throw Failure.invalid }
         return try JSONEncoder().encode(Record(enclave:key.dataRepresentation,peer:peer,wrapped:data))
     }
-    public static func unlock(_ salt: Data) throws -> Box {
-        let r = try JSONDecoder().decode(Record.self, from: Data(contentsOf:file(salt)))
+    public static func unlock(_ salt: Data, in folder: URL = VaultSlot.root) throws -> Box {
+        let r = try JSONDecoder().decode(Record.self, from: Data(contentsOf:file(salt,in:folder)))
         let auth = context()
         defer { auth.invalidate() }
         let key = try DeviceKey(dataRepresentation:r.enclave,authenticationContext:auth)

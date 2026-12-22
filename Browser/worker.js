@@ -23,8 +23,10 @@ function fillPage(origin, token, account) {
         new URL(e.formAction || location.href,document.baseURI).origin !== origin)) return 'form';
   const names = fields.filter(e=>e.form === form && /^(email|text|tel)$/.test(e.type) &&
       !/one-time-code|new-password/i.test(e.autocomplete) && visible(e));
-  if (names.length > 1) return 'form';
-  const user = names[0];
+  const explicit = names.filter(e=>/(^|\s)username(\s|$)/i.test(e.autocomplete));
+  if (names.length > 1 && explicit.length !== 1) return 'form';
+  const user = explicit[0] || names[0];
+  if (pass.value) return 'occupied';
   if (!account) {
     globalThis.kpPending = {token,pass,user,form,href:location.href,started:performance.now()};
     return 'ready';
@@ -47,7 +49,7 @@ function fillPage(origin, token, account) {
 
 const messages = {
   page:'请在当前 HTTPS 登录页重新点击', form:'请显示一个完整的同站登录表单，不支持内嵌框架或注册页',
-  mismatch:'用户名不匹配，请先清空网页用户名', locked:'未解锁或已取消', empty:'没有匹配该站点的登录账户',
+  occupied:'密码框已有内容，请先核对并手动清空', mismatch:'用户名不匹配，请先清空网页用户名', locked:'未解锁或已取消', empty:'没有匹配该站点的登录账户',
   host:'请在 KongPass 设置中配置浏览器连接，或重新加载扩展', ok:'已填写，请核对后自行登录'
 };
 async function show(tabId, result) {

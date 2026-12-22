@@ -2,6 +2,7 @@ import SwiftUI
 import VaultCore
 
 struct Overview: View {
+    let name: String
     let catalog: Catalog
     let filter: (String) -> Void
     let create: () -> Void
@@ -20,14 +21,17 @@ struct Overview: View {
     var body: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:22) {
-                HStack(spacing:16) {
-                    Image(systemName:"lock.shield.fill").font(.system(size:38)).foregroundStyle(.teal.gradient)
-                    VStack(alignment:.leading,spacing:5) {
-                        Text("个人保险箱").font(.title.bold())
-                        Text("KongPass   /   本机存储").font(.callout).foregroundStyle(.secondary)
+                HStack(spacing:14) {
+                    VStack(alignment:.leading,spacing:8) {
+                        Text("孔钥    /    K O N G P A S S").font(.caption.weight(.semibold)).opacity(0.85)
+                        Text(verbatim:name).font(.system(size:28,weight:.semibold,design:.serif)).lineLimit(2)
+                        Text("本机加密存储    ·    ⌘ L 锁定").font(.callout)
                     }
                     Spacer()
-                }
+                    Image(systemName:"lock.shield").font(.system(size:54,weight:.light)).opacity(0.85)
+                }.foregroundStyle(.white).padding(20).background(
+                    LinearGradient(colors:[Color(red:0.06,green:0.16,blue:0.24),Color(red:0.02,green:0.42,blue:0.43)],startPoint:.topLeading,endPoint:.bottomTrailing),
+                    in:RoundedRectangle(cornerRadius:18))
                 if !catalog.duplicates.isEmpty {
                     Button { filter("duplicates") } label: {
                         HStack {

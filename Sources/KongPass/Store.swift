@@ -11,7 +11,7 @@ import VaultCore
     }
     func combine(_ primary: Item, _ other: Item) -> Bool {
         tick()
-        guard let recovery, !syncing, let a = catalog.item(primary.id), let b = catalog.item(other.id),
+        guard let recovery, !busy, !syncing, let a = catalog.item(primary.id), let b = catalog.item(other.id),
               a == primary, b == other else { return false }
         do {
             let merged = try AccountKey.merge(keeping:a,removing:b)
@@ -42,7 +42,36 @@ import VaultCore
     private var clip: Int?
     private var last = ProcessInfo.processInfo.systemUptime
     private var operation = UUID()
-    private let base = URL.applicationSupportDirectory.appendingPathComponent("KongPass")
+    @Published private(set) var slot = VaultSlot.personal()
+    @Published var gateNotice = ""
+    private var base: URL { slot.folder }
+    func select(_ target: VaultSlot) {
+        guard !busy, !syncing, !updating else { return }
+        lock()
+        slot = target
+        gateNotice = ""
+    }
+    func changePassword(_ current: String, _ next: String) async -> Bool {
+        tick()
+        guard !busy, !syncing, !updating, let box, let snapshot else { return false }
+        let token = generation
+        busy = true
+        defer { if generation == token { busy = false } }
+        do {
+            let plan = try await Task.detached {
+                try PasswordChange(snapshot:snapshot,current:current,next:next)
+            }.value
+            guard token == generation, self.snapshot == snapshot, !syncing, !updating else { return false }
+            try plan.commit(to:file)
+            let oldTouch = Finger.file(box.salt,in:base)
+            if Finger.enabled(box.salt,in:base) { try? FileManager.default.removeItem(at:oldTouch) }
+            UserDefaults.standard.removeObject(forKey:syncKey(box))
+            lock()
+            gateNotice = "改密成功。请用新密码解锁，重新配置指纹和同步。"
+            if Finger.enabled(box.salt,in:base) { gateNotice += "旧指纹配置未能移除，仍可能用于恢复的旧库。" }
+            return true
+        } catch { return false }
+    }
     var file: URL { base.appendingPathComponent("vault.kongpass") }
     var exists: Bool { FileManager.default.fileExists(atPath: file.path) }
     @Published var touchStatus = ""
@@ -55,6 +84,7 @@ import VaultCore
     }
     func lock() {
         operation = UUID()
+        gateNotice = ""
         box = nil
         snapshot = nil
         recent = RecentAccounts()
@@ -94,12 +124,13 @@ import VaultCore
         notice = s
         DispatchQueue.main.asyncAfter(deadline: .now()+3) { if self.notice == s { self.notice = "" } }
     }
-    func authenticate(_ pass: String, touch: Bool = false, creating: Bool = false) {
+    func authenticate(_ pass: String, touch: Bool = false, creating: Bool = false, verifyOnly: Bool = false) {
         guard !updating, !busy, !syncing, box == nil, !creating || pass.count >= 12 else { return }
         busy = true
         let token = UUID()
         operation = token
         let source = restore
+        gateNotice = ""
         let local = file
         Task {
             do {
@@ -110,11 +141,16 @@ import VaultCore
                     }
                     let bytes = try Disk.read(source ?? local)
                     let salt = try Box.getSalt(bytes)
-                    let b = try touch ? Finger.unlock(salt) : Box.derive(pass, salt: salt)
+                    let b = try touch ? Finger.unlock(salt,in:local.deletingLastPathComponent()) : Box.derive(pass, salt: salt)
                     return (b, Catalog(try b.open(bytes)), bytes)
                 }.value
                 guard token == operation else { return }
                 let (b, records, bytes) = result
+                if verifyOnly {
+                    gateNotice = "验证通过 · \(records.items.count) 项 · \(records.fileBytes) 字节附件。没有写入或替换任何保险箱。"
+                    busy = false
+                    return
+                }
                 if creating || source != nil {
                     try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true,
                         attributes: [.posixPermissions: 0o700])
@@ -136,9 +172,10 @@ import VaultCore
                         try Disk.commit(bytes, to: local, replacing: nil)
                     }
                 }
+                gateNotice = ""
                 snapshot = bytes
                 catalog = records
-                biometric = Finger.enabled(b.salt)
+                biometric = Finger.enabled(b.salt,in:base)
                 restore = nil
                 last = ProcessInfo.processInfo.systemUptime
                 box = b
@@ -153,7 +190,7 @@ import VaultCore
     var recovery: Recovery? { box.map { Recovery(root:base,box:$0) } }
     func trash(_ item: Item) -> Bool {
         tick()
-        guard let recovery, !syncing, let current = items.first(where:{ $0.id == item.id }) else { return false }
+        guard let recovery, !busy, !syncing, let current = items.first(where:{ $0.id == item.id }) else { return false }
         do {
             _ = try recovery.discard(current)
             guard save(items.filter { $0.id != current.id }) else {
@@ -169,7 +206,7 @@ import VaultCore
         }
     }
     func save(_ list: [Item]) -> Bool {
-        guard !syncing, let box, let snapshot else { return false }
+        guard !busy, !syncing, let box, let snapshot else { return false }
         do {
             let data = try box.seal(list)
             let archive = Recovery(root:base,box:box)
@@ -194,13 +231,13 @@ import VaultCore
         Task {
             do {
                 if remove {
-                    try FileManager.default.removeItem(at: Finger.file(box.salt))
+                    try FileManager.default.removeItem(at: Finger.file(box.salt,in:base))
                     biometric = false
                     touchStatus = "已关闭本机指纹解锁。"
                 } else {
                     let record = try await Task.detached { try Finger.make(box) }.value
                     guard token == operation else { return }
-                    try record.write(to: Finger.file(box.salt), options: .atomic)
+                    try record.write(to: Finger.file(box.salt,in:base), options: .atomic)
                     biometric = true
                     touchStatus = "指纹验证成功。锁定保险箱后即可使用 Touch ID。"
                 }
@@ -221,7 +258,7 @@ import VaultCore
             return true
         } catch { return false }
     }
-    private func syncKey(_ b: Box) -> String { "folderSync." + b.salt.base64EncodedString() }
+    private func syncKey(_ b: Box) -> String { slot.syncKey(b.salt) }
     var connection: Connection? {
         guard let box, let data = UserDefaults.standard.data(forKey:syncKey(box)) else { return nil }
         return try? JSONDecoder().decode(Connection.self,from:data)
@@ -238,6 +275,7 @@ import VaultCore
         guard let box, let snapshot, !syncing else { throw SyncIssue.changed }
         let token = generation
         let local = file
+        guard !folder.resolvingSymlinksInPath().standardizedFileURL.path.appending("/").hasPrefix(VaultSlot.root.resolvingSymlinksInPath().standardizedFileURL.path + "/") else { throw SyncIssue.unavailable }
         let records = items
         let old = connection
         let known = old?.folder.standardizedFileURL.path == folder.standardizedFileURL.path ? old : nil
