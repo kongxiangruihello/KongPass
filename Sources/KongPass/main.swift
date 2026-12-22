@@ -36,7 +36,7 @@ struct Root: View {
     private let workspace = NSWorkspace.shared.notificationCenter
     var body: some View {
         Group {
-            if store.box == nil { Gate(s: store).disabled(store.updating) }
+            if store.box == nil { Gate(s: store).disabled(store.updating || store.syncing) }
             else { LibraryView(s: store) }
         }
         .id(store.generation)
@@ -101,7 +101,7 @@ struct Gate: View {
                 if p.runModal() == .OK { s.restore = p.url }
             }.buttonStyle(.link)
             if s.busy { ProgressView().controlSize(.small) }
-            Text("0.6.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("0.7.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
         }
         .onAppear {
             if let handle = try? FileHandle(forReadingFrom: s.file) {
@@ -127,6 +127,7 @@ struct LibraryView: View {
     @State private var selected: UUID?
     @State private var query = ""
     @State private var importing = false
+    @State private var syncSheet = false
     @State private var draft: Item?
     @State private var deleting: Item?
     @AppStorage("favoritesFirst") private var favoritesFirst = false
@@ -174,6 +175,7 @@ struct LibraryView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment:.leading, spacing:14) {
+                    Button("手动同步…",systemImage:"arrow.triangle.2.circlepath") { syncSheet = true }
                     Button("导入账户 CSV…",systemImage:"square.and.arrow.down") { importing = true }
                     Button("导出加密备份…",systemImage:"externaldrive") { s.backup() }
                     SettingsLink { Label("偏好设置", systemImage:"gearshape") }
@@ -236,6 +238,7 @@ struct LibraryView: View {
                 filter = "*"; query = ""; selected = id; s.requested = nil
             }
         }
+        .sheet(isPresented:$syncSheet) { SyncView(s:s) }
         .sheet(isPresented:$importing) {
             ImportSheet(s:s) { filter = "c:导入账户"; query = ""; selected = nil }
         }

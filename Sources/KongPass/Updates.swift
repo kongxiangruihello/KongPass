@@ -3,7 +3,7 @@ import SwiftUI
 import VaultCore
 
 @MainActor final class Updates: ObservableObject {
-    static let current = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.6.0"
+    static let current = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.7.0"
     @Published var busy = false
     @Published var status = ""
     @Published var stage = 0
@@ -69,7 +69,7 @@ import VaultCore
                 }
                 guard let asset = next.package else { throw Failure.invalid }
                 status = "可更新至 " + next.version
-                guard !store.busy, !NSApp.windows.contains(where: { $0.attachedSheet != nil }) else {
+                guard !store.busy, !store.syncing, !NSApp.windows.contains(where: { $0.attachedSheet != nil }) else {
                     status += "。请完成当前操作再检查更新。"
                     return
                 }

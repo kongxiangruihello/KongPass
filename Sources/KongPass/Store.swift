@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import CryptoKit
 import VaultCore
 
 @MainActor final class Store: ObservableObject {
@@ -14,6 +15,7 @@ import VaultCore
     @Published var error = ""
     @Published var updating = false
     @Published var busy = false
+    @Published var syncing = false
     @Published var notice = ""
     @Published var restore: URL?
     @Published var generation = UUID()
@@ -74,7 +76,7 @@ import VaultCore
         DispatchQueue.main.asyncAfter(deadline: .now()+3) { if self.notice == s { self.notice = "" } }
     }
     func authenticate(_ pass: String, touch: Bool = false, creating: Bool = false) {
-        guard !updating, !busy, box == nil, !creating || pass.count >= 12 else { return }
+        guard !updating, !busy, !syncing, box == nil, !creating || pass.count >= 12 else { return }
         busy = true
         let token = UUID()
         operation = token
@@ -130,7 +132,7 @@ import VaultCore
         }
     }
     func save(_ list: [Item]) -> Bool {
-        guard let box, let snapshot else { return false }
+        guard !syncing, let box, let snapshot else { return false }
         do {
             let data = try box.seal(list)
             try Disk.commit(data, to: file, replacing: snapshot)
@@ -176,6 +178,51 @@ import VaultCore
             message("已导入 " + String(incoming.count) + " 个登录账户")
             return true
         } catch { return false }
+    }
+    private func syncKey(_ b: Box) -> String { "folderSync." + b.salt.base64EncodedString() }
+    var connection: Connection? {
+        guard let box, let data = UserDefaults.standard.data(forKey:syncKey(box)) else { return nil }
+        return try? JSONDecoder().decode(Connection.self,from:data)
+    }
+    private func remember(_ c: Connection, for b: Box) throws {
+        UserDefaults.standard.set(try JSONEncoder().encode(c),forKey:syncKey(b))
+    }
+    func disableSync() {
+        guard !syncing, var c = connection, let box else { return }
+        c.enabled = false
+        try? remember(c,for:box)
+    }
+    func previewSync(_ folder: URL) async throws -> FolderSession {
+        guard let box, let snapshot, !syncing else { throw SyncIssue.changed }
+        let token = generation
+        let local = file
+        let records = items
+        let old = connection
+        let known = old?.folder.standardizedFileURL.path == folder.standardizedFileURL.path ? old : nil
+        let plan = try await Task.detached {
+            try FolderSession(folder:folder,device:known?.device ?? UUID(),expectedPeer:known?.peer,
+                              connected:known != nil,local:local,source:snapshot,box:box,items:records,
+                              expectedDigest:known?.digest)
+        }.value
+        guard token == generation, self.snapshot == snapshot else { throw SyncIssue.changed }
+        return plan
+    }
+    func commitSync(_ plan: FolderSession, choices:[UUID:Decision]) async throws {
+        guard let box, !syncing, !busy, !updating else { throw SyncIssue.changed }
+        syncing = true
+        defer { syncing = false }
+        let token = generation
+        let local = file
+        let outcome = try await Task.detached {
+            let (bytes,items) = try plan.commit(box:box,local:local,choices:choices)
+            return (bytes,Catalog(items),Data(SHA256.hash(data:bytes)))
+        }.value
+        try remember(Connection(folder:plan.folder,device:plan.device,peer:plan.peer,date:Date(),
+                                digest:outcome.2,enabled:true),for:box)
+        guard generation == token else { return }
+        snapshot = outcome.0
+        catalog = outcome.1
+        clear()
     }
     func backup() {
         let token = generation
