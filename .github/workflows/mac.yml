@@ -2,7 +2,7 @@ name: macOS
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/mac.yml', 'Sources/**', 'Tests/**', 'Package.swift', 'build.sh', 'release/**']
+    paths: ['.github/workflows/mac.yml', 'Sources/**', 'Tests/**', 'Browser/**', 'BrowserTests/**', 'Package.swift', 'build.sh', 'release/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,7 +20,7 @@ jobs:
           path: dist/*
   publish:
     needs: verify
-    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 0.3.0]')
+    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 0.4.0]')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -30,6 +30,6 @@ jobs:
           name: KongPass
       - run: |
           sha256sum -c SHA256SUMS
-          gh release create v0.3.0 KongPass-0.3.0.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 0.3.0 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。新增菜单栏快速访问、⇧⌘空格、密码历史、动态验证码与在线安装进度条。首次写入会保留旧库副本。进度条从本版更新到后续版本时可见。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
+          gh release create v0.4.0 KongPass-0.4.0.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 0.4.0 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。新增 Chrome、Edge 点击填充。请在设置中配置本机连接并在浏览器加载 Extension 文件夹。仅支持 HTTPS 同站表单，解锁和选择账户在 Mac 上完成。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
         env:
           GH_TOKEN: ${{ github.token }}

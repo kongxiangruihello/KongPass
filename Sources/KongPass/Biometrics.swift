@@ -1,67 +1,60 @@
-import Foundation
-import LocalAuthentication
-import CryptoKit
+import SwiftUI
 import VaultCore
-import Security
 
-enum Finger {
-    struct Record: Codable {
-        let enclave: Data
-        let peer: Data
-        let wrapped: Data
+enum BrowserConfig {
+    static let root = URL.applicationSupportDirectory
+    static let folder = root.appendingPathComponent("KongPass/Extension")
+    static let clients = ["Google/Chrome","Microsoft Edge"]
+    static func config(_ client: String) -> URL {
+        root.appendingPathComponent(client + "/NativeMessagingHosts/" + BrowserID.host + ".json")
     }
-    static func file(_ salt: Data) -> URL {
-        let id = salt.map { String(format: "%02x", $0) }.joined()
-        return URL.applicationSupportDirectory.appendingPathComponent("KongPass/touch-\(id).json")
-    }
-    static func enabled(_ salt: Data) -> Bool {
-        FileManager.default.fileExists(atPath: file(salt).path)
-    }
-    static var problem: String? {
-        let context = LAContext()
-        var error: NSError?
-        guard SecureEnclave.isAvailable else { return "此 Mac 不支持安全隔区，请用主密码解锁。" }
-        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error),
-              context.biometryType == .touchID else {
-            return error?.localizedDescription ?? "请先在系统设置中添加 Touch ID 指纹。"
+    static func install() throws {
+        let fm = FileManager.default
+        let bundle = Bundle.main.bundleURL
+        let bridge = bundle.appendingPathComponent("Contents/Helpers/KongPassBridge")
+        guard !bundle.path.contains("/AppTranslocation/"), fm.isExecutableFile(atPath:bridge.path) else { throw Failure.invalid }
+        let manifest: [String:Any] = ["name":BrowserID.host,"type":"stdio","description":"KongPass",
+                                      "path":bridge.path,"allowed_origins":[BrowserID.origin]]
+        let bytes = try JSONSerialization.data(withJSONObject:manifest,options:.prettyPrinted)
+        try fm.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        for name in ["worker.js","manifest.json","icon.png"] {
+            let file = bundle.appendingPathComponent("Contents/Resources/Browser/" + name)
+            try Data(contentsOf:file).write(to:folder.appendingPathComponent(name),options:.atomic)
         }
-        return nil
+        for client in clients {
+            let url = config(client)
+            try fm.createDirectory(at:url.deletingLastPathComponent(),withIntermediateDirectories:true)
+            try bytes.write(to:url,options:.atomic)
+        }
     }
-    static func context() -> LAContext {
-        let c = LAContext()
-        c.localizedReason = "使用 Touch ID 访问 KongPass 本机保险箱"
-        c.localizedFallbackTitle = ""
-        return c
+    static func remove() throws {
+        for client in clients {
+            let file = config(client)
+            if FileManager.default.fileExists(atPath:file.path) { try FileManager.default.removeItem(at:file) }
+        }
     }
-    typealias DeviceKey = SecureEnclave.P256.KeyAgreement.PrivateKey
-    static func wrappingKey(_ key: DeviceKey, peer: Data, salt: Data) throws -> SymmetricKey {
-        let pub = try P256.KeyAgreement.PublicKey(x963Representation: peer)
-        let secret = try key.sharedSecretFromKeyAgreement(with: pub)
-        return secret.hkdfDerivedSymmetricKey(using: SHA256.self, salt: salt,
-            sharedInfo: Data("KongPass/TouchID/v1".utf8), outputByteCount: 32)
-    }
-    static func make(_ box: Box) throws -> Data {
-        guard problem == nil, let acl = SecAccessControlCreateWithFlags(nil,
-            kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage,.biometryCurrentSet], nil)
-            else { throw Failure.invalid }
-        let auth = context()
-        defer { auth.invalidate() }
-        let key = try DeviceKey(compactRepresentable: false, accessControl: acl, authenticationContext: auth)
-        let peer = P256.KeyAgreement.PrivateKey().publicKey.x963Representation
-        let restored = try DeviceKey(dataRepresentation: key.dataRepresentation, authenticationContext: auth)
-        let wrap = try wrappingKey(restored, peer: peer, salt: box.salt)
-        guard let data = try AES.GCM.seal(box.key.withUnsafeBytes { Data($0) }, using: wrap,
-            authenticating: box.salt).combined else { throw Failure.invalid }
-        return try JSONEncoder().encode(Record(enclave:key.dataRepresentation,peer:peer,wrapped:data))
-    }
-    static func unlock(_ salt: Data) throws -> Box {
-        let r = try JSONDecoder().decode(Record.self, from: Data(contentsOf:file(salt)))
-        let auth = context()
-        defer { auth.invalidate() }
-        let key = try DeviceKey(dataRepresentation:r.enclave,authenticationContext:auth)
-        let wrap = try wrappingKey(key, peer:r.peer, salt:salt)
-        let data = try AES.GCM.open(AES.GCM.SealedBox(combined:r.wrapped),using:wrap,authenticating:salt)
-        guard data.count == 32 else { throw Failure.invalid }
-        return Box(salt:salt,key:SymmetricKey(data:data))
+}
+
+struct BrowserSettings: View {
+    @State private var message = ""
+    var body: some View {
+        Section {
+            HStack {
+                Button("配置并显示扩展文件夹") {
+                    do {
+                        try BrowserConfig.install()
+                        NSWorkspace.shared.activateFileViewerSelecting([BrowserConfig.folder])
+                        message = "已配置。加载 Finder 中选中的 Extension 文件夹。"
+                    } catch { message = "配置失败。请将完整应用移到应用程序目录，重新打开后再试。" }
+                }
+                Button("断开连接") {
+                    do { try BrowserConfig.remove(); message = "已断开，请在浏览器中移除扩展。" }
+                    catch { message = "请检查浏览器配置目录的写入权限。" }
+                }
+            }
+            Text("Chrome 打开 chrome://extensions，Edge 打开 edge://extensions。启用开发者模式，点「加载已解压的扩展程序」，选择 Extension 文件夹。").textSelection(.enabled)
+            if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
+        } header: { Label("浏览器自动填充",systemImage:"globe") }
+        footer: { Text("点击浏览器工具栏的孔钥图标，在本机解锁并确认账户。仅支持 HTTPS 同站登录表单。") }
     }
 }

@@ -22,6 +22,7 @@ struct Preferences: View {
                 }
             } header: { Label("指纹解锁",systemImage:"touchid") }
             footer: { Text("本机所有已登记指纹均可解锁。指纹变化后请使用主密码重新配置。") }
+            BrowserSettings()
             Section {
                 LabeledContent("快速访问",value:s.shortcutReady ? "⇧⌘ 空格" : "快捷键不可用，请使用菜单栏")
                 LabeledContent("当前版本",value:Updates.current)
@@ -30,6 +31,6 @@ struct Preferences: View {
                 if !updates.status.isEmpty { Text(updates.status) }
             } header: { Label("软件更新",systemImage:"arrow.triangle.2.circlepath") }
             footer: { Text("仅向 GitHub 请求版本及安装包。安装前会请求确认并锁定保险箱。") }
-        }.formStyle(.grouped).frame(width:500,height:500)
+        }.formStyle(.grouped).frame(width:540,height:610)
     }
 }
