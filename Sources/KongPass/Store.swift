@@ -1,0 +1,143 @@
+import SwiftUI
+import AppKit
+import VaultCore
+
+@MainActor final class Store: ObservableObject {
+    @Published var items = [Item]()
+    @Published var box: Box?
+    @Published var error = ""
+    @Published var busy = false
+    @Published var notice = ""
+    @Published var restore: URL?
+    @Published var generation = UUID()
+    @Published var biometric = false
+    private var snapshot: Data?
+    private var clip: Int?
+    private var last = ProcessInfo.processInfo.systemUptime
+    private var operation = UUID()
+    private let base = URL.applicationSupportDirectory.appendingPathComponent("KongPass")
+    var file: URL { base.appendingPathComponent("vault.kongpass") }
+    var exists: Bool { FileManager.default.fileExists(atPath: file.path) }
+    private func pref(_ b: Box) -> String { "touch." + b.salt.base64EncodedString() }
+    func activity() { last = ProcessInfo.processInfo.systemUptime }
+    func tick() {
+        if box != nil && ProcessInfo.processInfo.systemUptime - last >= 300 { lock() }
+    }
+    func lock() {
+        operation = UUID()
+        box = nil
+        snapshot = nil
+        items = []
+        biometric = false
+        busy = false
+        restore = nil
+        generation = UUID()
+        error = ""
+        notice = ""
+        clear()
+    }
+    func clear() {
+        if let clip, NSPasteboard.general.changeCount == clip { NSPasteboard.general.clearContents() }
+        clip = nil
+    }
+    func copy(_ value: String) {
+        let p = NSPasteboard.general
+        p.prepareForNewContents(with: [.currentHostOnly])
+        p.setString(value, forType: .string)
+        p.setData(Data(), forType: .init("org.nspasteboard.ConcealedType"))
+        clip = p.changeCount
+        let n = clip
+        message("已复制 · 30 秒后清除")
+        DispatchQueue.main.asyncAfter(deadline: .now()+30) { if self.clip == n { self.clear() } }
+    }
+    func message(_ s: String) {
+        notice = s
+        DispatchQueue.main.asyncAfter(deadline: .now()+3) { if self.notice == s { self.notice = "" } }
+    }
+    func authenticate(_ pass: String, touch: Bool = false, creating: Bool = false) {
+        guard !busy, box == nil else { return }
+        busy = true
+        let token = UUID()
+        operation = token
+        let source = restore
+        let local = file
+        Task {
+            do {
+                let result = try await Task.detached { () throws -> (Box, [Item], Data) in
+                    if creating && source == nil {
+                        let b = try Box.derive(pass)
+                        return (b, [], try b.seal([]))
+                    }
+                    let bytes = try Disk.read(source ?? local)
+                    let salt = try Box.getSalt(bytes)
+                    let b = try touch ? Finger.unlock(salt) : Box.derive(pass, salt: salt)
+                    return (b, try b.open(bytes), bytes)
+                }.value
+                guard token == operation else { return }
+                let (b, records, bytes) = result
+                if creating || source != nil {
+                    try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true,
+                        attributes: [.posixPermissions: 0o700])
+                    var previous: Data?
+                    if source != nil && exists {
+                        let prior = try Data(contentsOf: local)
+                        let path = base.appendingPathComponent("BeforeRestore-\(UUID()).kongpass")
+                        try prior.write(to: path, options: .withoutOverwriting)
+                        previous = prior
+                        if (try? Box.getSalt(prior)) == nil {
+                            guard try Data(contentsOf: local) == prior else { throw Failure.changed }
+                            try bytes.write(to: local, options: .atomic)
+                        } else {
+                            try Disk.commit(bytes, to: local, replacing: previous)
+                        }
+                    } else {
+                        try Disk.commit(bytes, to: local, replacing: nil)
+                    }
+                }
+                snapshot = bytes
+                items = records
+                biometric = UserDefaults.standard.bool(forKey: pref(b))
+                restore = nil
+                activity()
+                box = b
+                if source != nil { message("已恢复 \(records.count) 条记录") }
+            } catch {
+                guard token == operation else { return }
+                self.error = touch ? "Touch ID 未启用或认证失败，请用主密码。" : "无法打开或保存保险箱，请检查主密码、文件和写入权限。"
+            }
+            busy = false
+        }
+    }
+    func save(_ list: [Item]) -> Bool {
+        guard let box, let snapshot else { return false }
+        do {
+            let data = try box.seal(list)
+            try Disk.commit(data, to: file, replacing: snapshot)
+            self.snapshot = data
+            items = list
+            return true
+        } catch {
+            self.error = "未能保存。请检查磁盘空间、16 MB 容量上限，或重新解锁以读取外部更改。"
+            return false
+        }
+    }
+    func toggleTouch() {
+        guard let box else { return }
+        do {
+            if biometric { try Finger.remove(box.salt) } else { try Finger.enroll(box) }
+            biometric.toggle()
+            UserDefaults.standard.set(biometric, forKey: pref(box))
+        } catch { self.error = "无法更改 Touch ID。请检查指纹登记与应用签名。主密码仍然可用。" }
+    }
+    func backup() {
+        let p = NSSavePanel()
+        p.nameFieldStringValue = "KongPass-\(Int(Date().timeIntervalSince1970)).kongpass"
+        guard p.runModal() == .OK, let url = p.url, let snapshot,
+              url.resolvingSymlinksInPath() != file.resolvingSymlinksInPath() else { return }
+        do {
+            try snapshot.write(to: url, options: .atomic)
+            guard try Disk.read(url) == snapshot else { throw Failure.invalid }
+            message("加密备份已写入并核对")
+        } catch { self.error = "无法写入或核对备份。" }
+    }
+}
