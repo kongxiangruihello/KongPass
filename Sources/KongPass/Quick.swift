@@ -41,17 +41,13 @@ struct Quick: View {
     @Environment(\.dismissWindow) var dismiss
     @State private var query = ""
     @FocusState private var focused: Bool
-    var results: [Item] {
-        s.items.filter { $0.matches(query) }.sorted {
-            $0.star != $1.star ? $0.star : $0.name.localizedStandardCompare($1.name) == .orderedAscending
-        }
-    }
     func copy(_ value: String) {
         s.copy(value)
         dismiss(id:"quick")
         NSApp.hide(nil)
     }
     var body: some View {
+        let results = s.catalog.results(query,favorites:true)
         VStack(spacing:10) {
             if s.box == nil {
                 Image(systemName:"lock.shield").font(.largeTitle).foregroundStyle(.teal)

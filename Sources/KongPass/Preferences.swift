@@ -5,6 +5,8 @@ struct Preferences: View {
     @ObservedObject var s: Store
     @ObservedObject var updates: Updates
     @AppStorage("automaticUpdates") private var automatic = false
+    @AppStorage("idleMinutes") private var minutes = 5
+    @AppStorage("clearSeconds") private var seconds = 30
     var body: some View {
         Form {
             Section {
@@ -22,6 +24,15 @@ struct Preferences: View {
                 }
             } header: { Label("指纹解锁",systemImage:"touchid") }
             footer: { Text("本机所有已登记指纹均可解锁。指纹变化后请使用主密码重新配置。") }
+            Section {
+                Picker("闲置后锁定",selection:$minutes) {
+                    ForEach(Privacy.minutes,id:\.self) { n in Text("\(n) 分钟").tag(n) }
+                }
+                Picker("复制后清除",selection:$seconds) {
+                    ForEach(Privacy.seconds,id:\.self) { n in Text("\(n) 秒").tag(n) }
+                }
+            } header: { Label("自动保护",systemImage:"timer") }
+            footer: { Text("锁定时立即清理本应用复制的内容。之后复制的其他内容会保留。") }
             BrowserSettings()
             Section {
                 LabeledContent("快速访问",value:s.shortcutReady ? "⇧⌘ 空格" : "快捷键不可用，请使用菜单栏")

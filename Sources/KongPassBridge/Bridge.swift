@@ -74,9 +74,14 @@ func readSite() throws -> Site {
     prompt.accessoryView = choose
     prompt.addButton(withTitle:"填写")
     prompt.addButton(withTitle:"取消")
-    let start = Date()
+    let start = ContinuousClock.now
+    let deadline = Timer(timeInterval:60,repeats:false) { _ in
+        DispatchQueue.main.async { NSApp.abortModal() }
+    }
+    RunLoop.main.add(deadline,forMode:.modalPanel)
+    defer { deadline.invalidate() }
     guard prompt.runModal() == .alertFirstButtonReturn,
-          Date().timeIntervalSince(start) < 60, authorized(),
+          start.duration(to:.now) < .seconds(60), authorized(),
           try Disk.read(path) == bytes, matches.indices.contains(choose.indexOfSelectedItem) else { throw Failure.invalid }
     let selection = matches[choose.indexOfSelectedItem]
     return ["status":"ok","origin":site.origin,"login":selection.login,"password":selection.password]

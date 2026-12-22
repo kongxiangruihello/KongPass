@@ -101,7 +101,7 @@ struct Gate: View {
                 if p.runModal() == .OK { s.restore = p.url }
             }.buttonStyle(.link)
             if s.busy { ProgressView().controlSize(.small) }
-            Text("0.5.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("0.6.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
         }
         .onAppear {
             if let handle = try? FileHandle(forReadingFrom: s.file) {
@@ -129,8 +129,10 @@ struct LibraryView: View {
     @State private var importing = false
     @State private var draft: Item?
     @State private var deleting: Item?
-    var categories: [String] { Set(s.items.map(\.category) + ["个人","教学科研","工作","其他"]).sorted() }
-    var tags: [String] { Set(s.items.flatMap { $0.info.tags }).sorted() }
+    @AppStorage("favoritesFirst") private var favoritesFirst = false
+    @AppStorage("idleMinutes") private var minutes = 5
+    var categories: [String] { s.catalog.categories }
+    var tags: [String] { s.catalog.tags }
     func create(_ kind: Kind) {
         var i = Item(kind:kind)
         if let filter, filter.hasPrefix("c:") { i.category = String(filter.dropFirst(2)) }
@@ -138,49 +140,35 @@ struct LibraryView: View {
         i.star = filter == "+"
         draft = i
     }
-    func included(_ i: Item) -> Bool {
-        switch filter {
-        case "risk": return s.audit.flagged.contains(i.id)
-        case "weak": return s.audit.weak.contains(i.id)
-        case "reuse": return s.audit.reused.contains(i.id)
-        case "site": return s.audit.review.contains(i.id)
-        case "files": return !(i.info.files ?? []).isEmpty
-        default: return i.included(in:filter)
-        }
-    }
-    var rows: [Item] {
-        s.items.filter { i in
-            included(i) && i.matches(query)
-        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-    }
     func update(_ i: Item) -> Bool {
         var list = s.items.filter { $0.id != i.id }
         var updated = i
-        if let old = s.items.first(where: { $0.id == i.id }) { updated.recordChange(from:old) }
+        if let old = s.catalog.item(i.id) { updated.recordChange(from:old) }
         list.append(updated)
         return s.save(list)
     }
     var body: some View {
+        let rows = s.catalog.results(query,filter:filter,favorites:favoritesFirst)
         NavigationSplitView {
             List(selection: $filter) {
                 Section("本地保险箱") {
                     Label("全部项目",systemImage:"square.grid.2x2").badge(s.items.count).tag("*")
-                    Label("收藏",systemImage:"star").badge(s.items.filter(\.star).count).tag("+")
+                    Label("收藏",systemImage:"star").badge(s.catalog.counts["+",default:0]).tag("+")
                 }
                 SecuritySection(audit:s.audit)
                 Section("类型") {
                     ForEach(Kind.allCases,id: \.self) { kind in
-                        Label(kind.title,systemImage:kind.symbol).badge(s.items.filter { $0.info.type == kind }.count).tag("k:" + kind.rawValue)
+                        Label(kind.title,systemImage:kind.symbol).badge(s.catalog.counts["k:" + kind.rawValue,default:0]).tag("k:" + kind.rawValue)
                     }
                 }
                 if !tags.isEmpty {
                     Section("标签") {
-                        ForEach(tags,id: \.self) { t in Label(t,systemImage:"tag").tag("t:" + t) }
+                        ForEach(tags,id: \.self) { t in Label(t,systemImage:"tag").badge(s.catalog.counts["t:" + t,default:0]).tag("t:" + t) }
                     }
                 }
                 Section("分类") {
                     ForEach(categories,id: \.self) { name in
-                        Label(name,systemImage:"folder").tag("c:" + name)
+                        Label(name,systemImage:"folder").badge(s.catalog.counts["c:" + name,default:0]).tag("c:" + name)
                     }
                 }
             }
@@ -188,11 +176,14 @@ struct LibraryView: View {
                 VStack(alignment:.leading, spacing:14) {
                     Button("导入账户 CSV…",systemImage:"square.and.arrow.down") { importing = true }
                     Button("导出加密备份…",systemImage:"externaldrive") { s.backup() }
-                    SettingsLink { Label("指纹与更新设置", systemImage:"gearshape") }
-                    Text("闲置 5 分钟自动锁定").font(.caption).foregroundStyle(.secondary)
+                    SettingsLink { Label("偏好设置", systemImage:"gearshape") }
+                    Text("闲置 \(Privacy.timeout(minutes)) 分钟自动锁定").font(.caption).foregroundStyle(.secondary)
                 }.buttonStyle(.plain).padding()
             }.navigationSplitViewColumnWidth(min: 165, ideal: 190)
         } content: {
+            VStack(spacing:0) {
+            SearchHeader(text:$query,favorites:$favoritesFirst,count:rows.count)
+            Divider()
             List(rows,selection:$selected) { item in
                 HStack {
                     item.info.type.badge(34)
@@ -206,7 +197,8 @@ struct LibraryView: View {
                 }.padding(.vertical,5).tag(item.id)
             }
             .overlay { if rows.isEmpty { ContentUnavailableView("没有匹配的项目",systemImage:"magnifyingglass") } }
-            .searchable(text:$query,prompt:"搜索项目、标签或分类")
+            }
+
             .navigationSplitViewColumnWidth(min: 230, ideal: 290)
         } detail: {
             if let i = rows.first(where: { $0.id == selected }) {
@@ -216,7 +208,9 @@ struct LibraryView: View {
                     _ = update(changed)
                 }, delete:{ deleting = i }).id(i.id)
             } else {
-                ContentUnavailableView("个人保险箱", systemImage:"lock.shield", description:Text("点击 ＋ 旁的箭头选择类型，或按 ⌘N 新建"))
+                Overview(catalog:s.catalog,filter:{ key in
+                    filter = key; query = ""; selected = nil
+                },create:{ create(.login) },migrate:{ importing = true })
             }
         }
         .toolbar {
@@ -230,6 +224,8 @@ struct LibraryView: View {
                 create(Kind.allCases.first { filter == "k:" + $0.rawValue } ?? .login)
             }
             .keyboardShortcut("n").help("新建当前类型，点箭头选择其他类型")
+            Button("保险箱概览",systemImage:"house") { selected = nil; filter = "*"; query = "" }
+                .help("返回保险箱概览")
             Button("锁定",systemImage:"lock.fill") { s.lock() }.help("锁定 ⌘L")
         }
         .overlay(alignment:.bottom) {
@@ -246,7 +242,7 @@ struct LibraryView: View {
         .sheet(item:$draft) { item in
             Editor(item:item,categories:categories) { value in
                 if update(value) {
-                    if !included(value) { filter = "*" }
+                    if !s.catalog.accepts(value,filter:filter) { filter = "*" }
                     if !value.matches(query) { query = "" }
                     selected = value.id; draft = nil
                 }

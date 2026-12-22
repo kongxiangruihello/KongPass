@@ -5,8 +5,11 @@ import VaultCore
 @MainActor final class Store: ObservableObject {
     @Published var requested: UUID?
     @Published var shortcutReady = false
-    @Published var audit = Audit([])
-    @Published var items = [Item]() { didSet { audit = Audit(items) } }
+    @Published private(set) var catalog = Catalog([])
+    var items: [Item] { catalog.items }
+    var audit: Audit { catalog.audit }
+    var idleMinutes: Int { Privacy.timeout(UserDefaults.standard.integer(forKey:"idleMinutes")) }
+    var clearSeconds: Int { Privacy.lifetime(UserDefaults.standard.integer(forKey:"clearSeconds")) }
     @Published var box: Box?
     @Published var error = ""
     @Published var updating = false
@@ -23,16 +26,19 @@ import VaultCore
     var file: URL { base.appendingPathComponent("vault.kongpass") }
     var exists: Bool { FileManager.default.fileExists(atPath: file.path) }
     @Published var touchStatus = ""
-    func activity() { last = ProcessInfo.processInfo.systemUptime }
+    func activity() {
+        tick()
+        last = ProcessInfo.processInfo.systemUptime
+    }
     func tick() {
-        if box != nil && ProcessInfo.processInfo.systemUptime - last >= 300 { lock() }
+        if box != nil && Privacy.expired(last:last,now:ProcessInfo.processInfo.systemUptime,minutes:idleMinutes) { lock() }
     }
     func lock() {
         operation = UUID()
         box = nil
         snapshot = nil
         requested = nil
-        items = []
+        catalog = Catalog([])
         biometric = false
         touchStatus = ""
         busy = false
@@ -47,14 +53,21 @@ import VaultCore
         clip = nil
     }
     func copy(_ value: String) {
+        tick()
+        guard box != nil, !value.isEmpty else { return }
+        let lifetime = clearSeconds
         let p = NSPasteboard.general
         p.prepareForNewContents(with: [.currentHostOnly])
-        p.setString(value, forType: .string)
-        p.setData(Data(), forType: .init("org.nspasteboard.ConcealedType"))
+        let entry = NSPasteboardItem()
+        guard entry.setData(Data(), forType:.init("org.nspasteboard.ConcealedType")),
+              entry.setString(value,forType:.string), p.writeObjects([entry]) else {
+            error = "无法写入剪贴板。"
+            return
+        }
         clip = p.changeCount
         let n = clip
-        message("已复制 · 30 秒后清除")
-        DispatchQueue.main.asyncAfter(deadline: .now()+30) { if self.clip == n { self.clear() } }
+        message("已复制 · \(lifetime) 秒后清除")
+        DispatchQueue.main.asyncAfter(deadline: .now()+Double(lifetime)) { if self.clip == n { self.clear() } }
     }
     func message(_ s: String) {
         notice = s
@@ -69,15 +82,15 @@ import VaultCore
         let local = file
         Task {
             do {
-                let result = try await Task.detached { () throws -> (Box, [Item], Data) in
+                let result = try await Task.detached { () throws -> (Box, Catalog, Data) in
                     if creating && source == nil {
                         let b = try Box.derive(pass)
-                        return (b, [], try b.seal([]))
+                        return (b, Catalog([]), try b.seal([]))
                     }
                     let bytes = try Disk.read(source ?? local)
                     let salt = try Box.getSalt(bytes)
                     let b = try touch ? Finger.unlock(salt) : Box.derive(pass, salt: salt)
-                    return (b, try b.open(bytes), bytes)
+                    return (b, Catalog(try b.open(bytes)), bytes)
                 }.value
                 guard token == operation else { return }
                 let (b, records, bytes) = result
@@ -90,7 +103,7 @@ import VaultCore
                         guard let length, length <= 2 * Box.limit else { throw Failure.tooLarge }
                         let prior = try Data(contentsOf: local)
                         let path = base.appendingPathComponent("BeforeRestore-\(UUID()).kongpass")
-                        try prior.write(to: path, options: .withoutOverwriting)
+                        try Disk.checkedCopy(prior,to:path)
                         previous = prior
                         if (try? Box.getSalt(prior)) == nil {
                             guard try Data(contentsOf: local) == prior else { throw Failure.changed }
@@ -103,12 +116,12 @@ import VaultCore
                     }
                 }
                 snapshot = bytes
-                items = records
+                catalog = records
                 biometric = Finger.enabled(b.salt)
                 restore = nil
-                activity()
+                last = ProcessInfo.processInfo.systemUptime
                 box = b
-                if source != nil { message("已恢复 \(records.count) 条记录") }
+                if source != nil { message("已恢复 \(records.items.count) 条记录") }
             } catch {
                 guard token == operation else { return }
                 self.error = touch ? "Touch ID 未启用或认证失败，请用主密码。" : "无法打开或保存保险箱，请检查主密码、文件和写入权限。"
@@ -122,7 +135,7 @@ import VaultCore
             let data = try box.seal(list)
             try Disk.commit(data, to: file, replacing: snapshot)
             self.snapshot = data
-            items = list
+            catalog = Catalog(list)
             return true
         } catch {
             self.error = "未能保存。请检查磁盘空间、64 MiB 容量上限，或重新解锁以读取外部更改。"
@@ -158,22 +171,22 @@ import VaultCore
         guard let snapshot, box != nil, !incoming.isEmpty else { return false }
         do {
             let target = base.appendingPathComponent("BeforeImport-" + UUID().uuidString + ".kongpass")
-            try snapshot.write(to:target,options:.withoutOverwriting)
-            guard try Disk.read(target) == snapshot else { return false }
+            try Disk.checkedCopy(snapshot,to:target)
             guard save(items + incoming) else { error = ""; return false }
             message("已导入 " + String(incoming.count) + " 个登录账户")
             return true
         } catch { return false }
     }
     func backup() {
+        let token = generation
         let p = NSSavePanel()
+        p.message = "为保护旧备份，请使用未占用的文件名。"
         p.nameFieldStringValue = "KongPass-\(Int(Date().timeIntervalSince1970)).kongpass"
-        guard p.runModal() == .OK, let url = p.url, let snapshot,
+        guard p.runModal() == .OK, token == generation, let url = p.url, let snapshot,
               url.resolvingSymlinksInPath() != file.resolvingSymlinksInPath() else { return }
         do {
-            try snapshot.write(to: url, options: .atomic)
-            guard try Disk.read(url) == snapshot else { throw Failure.invalid }
+            try Disk.checkedCopy(snapshot,to:url)
             message("加密备份已写入并核对")
-        } catch { self.error = "无法写入或核对备份。" }
+        } catch { self.error = "请使用未占用的文件名，并检查磁盘空间及备份权限。" }
     }
 }

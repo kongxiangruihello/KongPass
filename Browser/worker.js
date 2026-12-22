@@ -19,18 +19,19 @@ function fillPage(origin, token, account) {
   const pass = passwords[0], form = pass.form;
   if (!form || /new-password|one-time-code/i.test(pass.autocomplete) ||
       new URL(form.getAttribute('action') || location.href,document.baseURI).origin !== origin ||
-      Array.from(form.querySelectorAll('[formaction]')).some(e=>new URL(e.formAction,document.baseURI).origin !== origin)) return 'form';
+      Array.from(document.querySelectorAll('[formaction]')).some(e=>e.form === form &&
+        new URL(e.formAction || location.href,document.baseURI).origin !== origin)) return 'form';
   const names = fields.filter(e=>e.form === form && /^(email|text|tel)$/.test(e.type) &&
       !/one-time-code|new-password/i.test(e.autocomplete) && visible(e));
   if (names.length > 1) return 'form';
   const user = names[0];
   if (!account) {
-    globalThis.kpPending = {token,pass,user,form};
+    globalThis.kpPending = {token,pass,user,form,href:location.href,started:performance.now()};
     return 'ready';
   }
   const previous = globalThis.kpPending;
   delete globalThis.kpPending;
-  if (!previous || token !== previous.token || pass !== previous.pass || user !== previous.user ||
+  if (!previous || previous.href !== location.href || performance.now()-previous.started > 60000 || token !== previous.token || pass !== previous.pass || user !== previous.user ||
       form !== previous.form || account.origin !== origin || !account.password) return 'page';
   if (user && user.value && user.value !== account.login) return 'mismatch';
   const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;

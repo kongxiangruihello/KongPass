@@ -16,10 +16,12 @@ class Input {
   dispatchEvent(){}
 }
 const user = new Input('email',0), pass = new Input('password',100), fields=[user,pass];
-const document = {baseURI:url.href,visibilityState:'visible',querySelectorAll:()=>fields,
+const buttons = [];
+let now = 0;
+const document = {baseURI:url.href,visibilityState:'visible',querySelectorAll:q=>q === 'input' ? fields : buttons,
   elementFromPoint:x=>fields.find(i=>i.x+25===x)};
 const win = {};
-const env = {window:win,top:win,document,location:url,URL,HTMLInputElement:Input,Event,
+const env = {performance:{now:()=>now},window:win,top:win,document,location:url,URL,HTMLInputElement:Input,Event,
     innerWidth:1000,innerHeight:800,getComputedStyle:()=>({visibility:'visible',opacity:'1'}),
     chrome:{action:{onClicked:{addListener(){}}}}};
 vm.runInNewContext(fs.readFileSync('Browser/worker.js','utf8'),env);
@@ -30,6 +32,17 @@ assert.equal(run(reply),'ok');
 assert.equal(pass.v,'test-only');
 assert.equal(user.v,'fixture');
 pass.v='';
+assert.equal(run(null),'ready');
+now = 60001;
+assert.equal(run(reply),'page');
+assert.equal(pass.v,'');
+assert.equal(run(null),'ready');
+url.hash = 'different';
+assert.equal(run(reply),'page');
+assert.equal(pass.v,'');
+buttons.push({form,formAction:'https://other.example.org'});
+assert.equal(run(null),'form');
+buttons.pop();
 assert.equal(run(reply),'page');
 assert.equal(run(null),'ready');
 fields[1]=new Input('password',100);

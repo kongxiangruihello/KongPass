@@ -9,15 +9,20 @@ public struct Item: Codable, Identifiable, Equatable {
     public var star = false
     var data: RecordData?
     public init() {}
-    public func matches(_ query: String) -> Bool {
-        if query.isEmpty { return true }
+    var searchable: [String] {
         var tokens = [name, login, site, category, info.type.title] + info.tags
         if info.type != .memo { tokens.append(note) }
         for field in info.fields {
             tokens.append(field.label)
             if !field.secret { tokens.append(field.value) }
         }
-        return tokens.contains { $0.localizedStandardContains(query) }
+        return tokens
+    }
+    public func matches(_ query: String) -> Bool {
+        let values = searchable
+        return query.split(whereSeparator: { $0.isWhitespace }).allSatisfy { word in
+            values.contains { $0.localizedStandardContains(String(word)) }
+        }
     }
     public static func generate(_ count: Int = 24) -> String {
         let groups = ["ABCDEFGHJKLMNPQRSTUVWXYZ","abcdefghijkmnopqrstuvwxyz","23456789","!@#$%&*+-=?_"]
@@ -89,14 +94,17 @@ public enum Disk {
         _ = try Box.getSalt(data)
         return data
     }
+    public static func checkedCopy(_ data: Data, to url: URL) throws {
+        try data.write(to:url,options:.withoutOverwriting)
+        guard try Data(contentsOf:url) == data else { throw Failure.invalid }
+    }
     public static func commit(_ data: Data, to url: URL, replacing previous: Data?) throws {
         _ = try Box.getSalt(data)
         if let previous {
             guard try read(url) == previous else { throw Failure.changed }
             if Box.legacy(previous) && !Box.legacy(data) {
                 let saved = url.deletingLastPathComponent().appendingPathComponent("Before-0.5-" + UUID().uuidString + ".kongpass")
-                try previous.write(to:saved, options:.withoutOverwriting)
-                guard try read(saved) == previous else { throw Failure.invalid }
+                try checkedCopy(previous,to:saved)
             }
             try data.write(to: url, options: .atomic)
         } else {

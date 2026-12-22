@@ -44,7 +44,7 @@ struct BrowserSettings: View {
                     do {
                         try BrowserConfig.install()
                         NSWorkspace.shared.activateFileViewerSelecting([BrowserConfig.folder])
-                        message = "已配置。加载 Finder 中选中的 Extension 文件夹。"
+                        message = "已配置。首次使用请加载 Extension 文件夹，已安装请在扩展管理页点重新加载。"
                     } catch { message = "配置失败。请将完整应用移到应用程序目录，重新打开后再试。" }
                 }
                 Button("断开连接") {
