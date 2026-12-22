@@ -131,11 +131,34 @@ import VaultCore
             busy = false
         }
     }
+    var recovery: Recovery? { box.map { Recovery(root:base,box:$0) } }
+    func trash(_ item: Item) -> Bool {
+        tick()
+        guard let recovery, !syncing, let current = items.first(where:{ $0.id == item.id }) else { return false }
+        do {
+            _ = try recovery.discard(current)
+            guard save(items.filter { $0.id != current.id }) else {
+                error += " 回收站保留了一份副本。"
+                return false
+            }
+            clear()
+            message("已移入本机回收站")
+            return true
+        } catch {
+            error = "无法写入加密回收站，项目仍保留在保险箱。"
+            return false
+        }
+    }
     func save(_ list: [Item]) -> Bool {
         guard !syncing, let box, let snapshot else { return false }
         do {
             let data = try box.seal(list)
+            let archive = Recovery(root:base,box:box)
+            guard try Disk.read(file) == snapshot else { throw Failure.changed }
+            let saved = try archive.checkpoint(snapshot)
             try Disk.commit(data, to: file, replacing: snapshot)
+            do { try archive.trim(keeping:saved) }
+            catch { message("已保存，但旧版本清理未完成。") }
             self.snapshot = data
             catalog = Catalog(list)
             return true
@@ -208,19 +231,23 @@ import VaultCore
         return plan
     }
     func commitSync(_ plan: FolderSession, choices:[UUID:Decision]) async throws {
-        guard let box, !syncing, !busy, !updating else { throw SyncIssue.changed }
+        guard let box, let snapshot, !syncing, !busy, !updating else { throw SyncIssue.changed }
         syncing = true
         defer { syncing = false }
         let token = generation
         let local = file
+        let root = base
         let outcome = try await Task.detached {
+            let archive = Recovery(root:root,box:box)
+            let saved = try archive.checkpoint(snapshot)
             let (bytes,items) = try plan.commit(box:box,local:local,choices:choices)
+            try? archive.trim(keeping:saved)
             return (bytes,Catalog(items),Data(SHA256.hash(data:bytes)))
         }.value
         try remember(Connection(folder:plan.folder,device:plan.device,peer:plan.peer,date:Date(),
                                 digest:outcome.2,enabled:true),for:box)
         guard generation == token else { return }
-        snapshot = outcome.0
+        self.snapshot = outcome.0
         catalog = outcome.1
         clear()
     }

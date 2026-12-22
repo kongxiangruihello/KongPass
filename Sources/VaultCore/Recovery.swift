@@ -1,0 +1,83 @@
+import Foundation
+import CryptoKit
+import Darwin
+
+public struct Recovery {
+    public enum Area: String { case trash = "Trash", history = "History" }
+    public struct Entry: Identifiable {
+        public let id: URL
+        public let date: Date
+        public let area: Area
+    }
+    private let root: URL
+    private let box: Box
+    private let fm = FileManager.default
+    public init(root: URL, box: Box) { self.root = root; self.box = box }
+    private func directory(_ area: Area) throws -> URL {
+        let name = area.rawValue + "-" + box.salt.map { String(format:"%02x",$0) }.joined()
+        let dir = root.appendingPathComponent(name,isDirectory:true)
+        try fm.createDirectory(at:dir,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        let v = try dir.resourceValues(forKeys:[.isDirectoryKey,.isSymbolicLinkKey])
+        guard v.isDirectory == true, v.isSymbolicLink != true else { throw Failure.invalid }
+        return dir
+    }
+    private func inspect(_ url: URL, _ area: Area) throws -> Entry {
+        let v = try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.creationDateKey])
+        guard v.isRegularFile == true, v.isSymbolicLink != true, let date = v.creationDate else { throw Failure.invalid }
+        return Entry(id:url,date:date,area:area)
+    }
+    public func list(_ area: Area) throws -> [Entry] {
+        let urls = try fm.contentsOfDirectory(at:directory(area),includingPropertiesForKeys:nil)
+        return urls.compactMap { url -> Entry? in
+            guard url.pathExtension == "kongpass",
+                  UUID(uuidString:url.deletingPathExtension().lastPathComponent) != nil else { return nil }
+            return try? inspect(url,area)
+        }.sorted { $0.date > $1.date }
+    }
+    private func put(_ data: Data, _ area: Area) throws -> Entry {
+        let url = try directory(area).appendingPathComponent(UUID().uuidString + ".kongpass")
+        try Disk.checkedCopy(data,to:url)
+        return try inspect(url,area)
+    }
+    public func checkpoint(_ snapshot: Data) throws -> Entry {
+        guard try Box.getSalt(snapshot) == box.salt else { throw Failure.invalid }
+        return try put(snapshot,.history)
+    }
+    public func discard(_ item: Item) throws -> Entry {
+        try put(box.seal([item]),.trash)
+    }
+    private func validate(_ entry: Entry) throws -> URL {
+        let path = try directory(entry.area).appendingPathComponent(entry.id.lastPathComponent)
+        guard path == entry.id else { throw Failure.invalid }
+        return try inspect(path,entry.area).id
+    }
+    public func read(_ entry: Entry, matching digest: Data? = nil) throws -> ([Item],Data) {
+        let data = try Disk.read(validate(entry))
+        let actual = Data(SHA256.hash(data:data))
+        guard digest == nil || digest == actual else { throw Failure.changed }
+        let records = try box.open(data)
+        guard entry.area == .history || records.count == 1 else { throw Failure.invalid }
+        return (records,actual)
+    }
+    public func purge(_ entry: Entry, matching digest: Data) throws {
+        guard entry.area == .trash else { throw Failure.invalid }
+        _ = try read(entry,matching:digest)
+        guard unlink(entry.id.path) == 0 else { throw Failure.changed }
+    }
+    public func trim(keeping latest: Entry) throws {
+        guard latest.area == .history else { throw Failure.invalid }
+        _ = try validate(latest)
+        for old in try list(.history).filter({ $0.id != latest.id }).dropFirst(9) {
+            let path = try validate(old)
+            guard unlink(path.path) == 0 else { throw Failure.changed }
+        }
+    }
+    public static func insert(_ item: Item, into current: [Item]) -> [Item] {
+        var copy = item
+        if current.contains(where:{ $0.id == copy.id }) {
+            copy.id = UUID()
+            copy.name += "（恢复副本）"
+        }
+        return current + [copy]
+    }
+}

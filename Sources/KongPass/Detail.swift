@@ -114,7 +114,7 @@ struct Detail: View {
                     Text(verbatim:item.note)
                 }
                 Divider()
-                Button("删除项目…",role:.destructive,action:delete).buttonStyle(.borderless)
+                Button("移入回收站…",role:.destructive,action:delete).buttonStyle(.borderless)
             }.padding(26)
         }
     }

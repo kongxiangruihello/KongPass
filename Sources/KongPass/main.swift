@@ -101,7 +101,7 @@ struct Gate: View {
                 if p.runModal() == .OK { s.restore = p.url }
             }.buttonStyle(.link)
             if s.busy { ProgressView().controlSize(.small) }
-            Text("0.7.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("0.8.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
         }
         .onAppear {
             if let handle = try? FileHandle(forReadingFrom: s.file) {
@@ -127,6 +127,7 @@ struct LibraryView: View {
     @State private var selected: UUID?
     @State private var query = ""
     @State private var importing = false
+    @State private var recovering = false
     @State private var syncSheet = false
     @State private var draft: Item?
     @State private var deleting: Item?
@@ -175,6 +176,7 @@ struct LibraryView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment:.leading, spacing:14) {
+                    Button("回收站与历史…",systemImage:"clock.arrow.circlepath") { recovering = true }
                     Button("手动同步…",systemImage:"arrow.triangle.2.circlepath") { syncSheet = true }
                     Button("导入账户 CSV…",systemImage:"square.and.arrow.down") { importing = true }
                     Button("导出加密备份…",systemImage:"externaldrive") { s.backup() }
@@ -238,6 +240,11 @@ struct LibraryView: View {
                 filter = "*"; query = ""; selected = id; s.requested = nil
             }
         }
+        .sheet(isPresented:$recovering) {
+            RecoveryView(s:s) { id in
+                filter = "*"; query = ""; selected = id; recovering = false
+            }
+        }
         .sheet(isPresented:$syncSheet) { SyncView(s:s) }
         .sheet(isPresented:$importing) {
             ImportSheet(s:s) { filter = "c:导入账户"; query = ""; selected = nil }
@@ -251,10 +258,10 @@ struct LibraryView: View {
                 }
             }.environmentObject(s)
         }
-        .alert("永久删除此项目？",isPresented:Binding(get:{ deleting != nil },set:{ if !$0 { deleting = nil } }),presenting:deleting) { i in
-            Button("删除",role:.destructive) { if s.save(s.items.filter { $0.id != i.id }) { selected = nil } }
+        .alert("移入本机回收站？",isPresented:Binding(get:{ deleting != nil },set:{ if !$0 { deleting = nil } }),presenting:deleting) { i in
+            Button("移入回收站",role:.destructive) { if s.trash(i) { selected = nil } }
             Button("取消",role:.cancel) {}
-        } message: { i in Text(i.name) }
+        } message: { i in Text(i.name + " 将从当前库移除。下次手动同步可能把删除操作传到另一台 Mac。") }
     }
 }
 KongPass.main()
