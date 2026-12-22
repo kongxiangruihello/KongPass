@@ -5,7 +5,8 @@ import VaultCore
 @MainActor final class Store: ObservableObject {
     @Published var requested: UUID?
     @Published var shortcutReady = false
-    @Published var items = [Item]()
+    @Published var audit = Audit([])
+    @Published var items = [Item]() { didSet { audit = Audit(items) } }
     @Published var box: Box?
     @Published var error = ""
     @Published var updating = false
@@ -124,7 +125,7 @@ import VaultCore
             items = list
             return true
         } catch {
-            self.error = "未能保存。请检查磁盘空间、16 MB 容量上限，或重新解锁以读取外部更改。"
+            self.error = "未能保存。请检查磁盘空间、64 MiB 容量上限，或重新解锁以读取外部更改。"
             return false
         }
     }
@@ -152,6 +153,17 @@ import VaultCore
             }
             busy = false
         }
+    }
+    func importAccounts(_ incoming: [Item]) -> Bool {
+        guard let snapshot, box != nil, !incoming.isEmpty else { return false }
+        do {
+            let target = base.appendingPathComponent("BeforeImport-" + UUID().uuidString + ".kongpass")
+            try snapshot.write(to:target,options:.withoutOverwriting)
+            guard try Disk.read(target) == snapshot else { return false }
+            guard save(items + incoming) else { error = ""; return false }
+            message("已导入 " + String(incoming.count) + " 个登录账户")
+            return true
+        } catch { return false }
     }
     func backup() {
         let p = NSSavePanel()

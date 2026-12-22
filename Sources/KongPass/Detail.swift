@@ -71,6 +71,7 @@ struct Detail: View {
                         .labelStyle(.iconOnly).foregroundStyle(.orange)
                     Button("编辑",action:edit).keyboardShortcut("e")
                 }
+                Issues(item:item,audit:s.audit)
                 if !item.info.tags.isEmpty {
                     Text(item.info.tags.map { "#" + $0 }.joined(separator:"   ")).font(.callout).foregroundStyle(kind.tint)
                 }
@@ -100,6 +101,7 @@ struct Detail: View {
                         }.padding().background(.teal.opacity(0.08),in:RoundedRectangle(cornerRadius:14))
                     }
                 }
+                FileList(s:s,files:item.info.files ?? [])
                 if let old = item.info.history, !old.isEmpty {
                     DisclosureGroup("密码历史（\(old.count)）") {
                         ForEach(old) { h in
@@ -188,6 +190,7 @@ struct Editor: View {
                     }
                     Button("添加字段",systemImage:"plus.circle") { item.info.fields.append(Extra()) }
                 }
+                FileEditor(item:$item)
                 Section("整理") {
                     HStack {
                         TextField("分类",text:$item.category)

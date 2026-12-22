@@ -20,7 +20,7 @@ jobs:
           path: dist/*
   publish:
     needs: verify
-    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 0.4.0]')
+    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 0.5.0]')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -30,6 +30,6 @@ jobs:
           name: KongPass
       - run: |
           sha256sum -c SHA256SUMS
-          gh release create v0.4.0 KongPass-0.4.0.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 0.4.0 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。新增 Chrome、Edge 点击填充。请在设置中配置本机连接并在浏览器加载 Extension 文件夹。仅支持 HTTPS 同站表单，解锁和选择账户在 Mac 上完成。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
+          gh release create v0.5.0 KongPass-0.5.0.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 0.5.0 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。新增本地安全中心、弱密码与重复密码筛选、加密附件和登录账户 CSV 预览导入。首次写入前自动备份旧库。升级后的库无法用旧版打开。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
         env:
           GH_TOKEN: ${{ github.token }}

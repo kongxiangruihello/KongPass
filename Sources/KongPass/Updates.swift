@@ -3,7 +3,7 @@ import SwiftUI
 import VaultCore
 
 @MainActor final class Updates: ObservableObject {
-    static let current = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.4.0"
+    static let current = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.5.0"
     @Published var busy = false
     @Published var status = ""
     @Published var stage = 0

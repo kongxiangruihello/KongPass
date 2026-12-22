@@ -43,6 +43,7 @@ public struct Extra: Codable, Equatable, Identifiable {
     }
 }
 public struct RecordData: Codable, Equatable {
+    public var files: [Attachment]?
     public var history: [Former]?
     public var seed: String?
     public var type: Kind

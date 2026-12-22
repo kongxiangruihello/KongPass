@@ -101,7 +101,7 @@ struct Gate: View {
                 if p.runModal() == .OK { s.restore = p.url }
             }.buttonStyle(.link)
             if s.busy { ProgressView().controlSize(.small) }
-            Text("0.4.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("0.5.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
         }
         .onAppear {
             if let handle = try? FileHandle(forReadingFrom: s.file) {
@@ -126,6 +126,7 @@ struct LibraryView: View {
     @State private var filter: String? = "*"
     @State private var selected: UUID?
     @State private var query = ""
+    @State private var importing = false
     @State private var draft: Item?
     @State private var deleting: Item?
     var categories: [String] { Set(s.items.map(\.category) + ["个人","教学科研","工作","其他"]).sorted() }
@@ -137,9 +138,19 @@ struct LibraryView: View {
         i.star = filter == "+"
         draft = i
     }
+    func included(_ i: Item) -> Bool {
+        switch filter {
+        case "risk": return s.audit.flagged.contains(i.id)
+        case "weak": return s.audit.weak.contains(i.id)
+        case "reuse": return s.audit.reused.contains(i.id)
+        case "site": return s.audit.review.contains(i.id)
+        case "files": return !(i.info.files ?? []).isEmpty
+        default: return i.included(in:filter)
+        }
+    }
     var rows: [Item] {
         s.items.filter { i in
-            i.included(in:filter) && i.matches(query)
+            included(i) && i.matches(query)
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
     func update(_ i: Item) -> Bool {
@@ -156,6 +167,7 @@ struct LibraryView: View {
                     Label("全部项目",systemImage:"square.grid.2x2").badge(s.items.count).tag("*")
                     Label("收藏",systemImage:"star").badge(s.items.filter(\.star).count).tag("+")
                 }
+                SecuritySection(audit:s.audit)
                 Section("类型") {
                     ForEach(Kind.allCases,id: \.self) { kind in
                         Label(kind.title,systemImage:kind.symbol).badge(s.items.filter { $0.info.type == kind }.count).tag("k:" + kind.rawValue)
@@ -174,6 +186,7 @@ struct LibraryView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment:.leading, spacing:14) {
+                    Button("导入账户 CSV…",systemImage:"square.and.arrow.down") { importing = true }
                     Button("导出加密备份…",systemImage:"externaldrive") { s.backup() }
                     SettingsLink { Label("指纹与更新设置", systemImage:"gearshape") }
                     Text("闲置 5 分钟自动锁定").font(.caption).foregroundStyle(.secondary)
@@ -188,6 +201,7 @@ struct LibraryView: View {
                         Text(item.login.isEmpty ? item.info.type.title + " · " + item.category : item.login).font(.callout).foregroundStyle(.secondary)
                     }.lineLimit(1)
                     Spacer()
+                    if s.audit.flagged.contains(item.id) { Image(systemName:"exclamationmark.triangle").foregroundStyle(.orange).help("请查看安全提示") }
                     if item.star { Image(systemName:"star.fill").foregroundStyle(.orange) }
                 }.padding(.vertical,5).tag(item.id)
             }
@@ -226,10 +240,13 @@ struct LibraryView: View {
                 filter = "*"; query = ""; selected = id; s.requested = nil
             }
         }
+        .sheet(isPresented:$importing) {
+            ImportSheet(s:s) { filter = "c:导入账户"; query = ""; selected = nil }
+        }
         .sheet(item:$draft) { item in
             Editor(item:item,categories:categories) { value in
                 if update(value) {
-                    if !value.included(in:filter) { filter = "*" }
+                    if !included(value) { filter = "*" }
                     if !value.matches(query) { query = "" }
                     selected = value.id; draft = nil
                 }

@@ -30,9 +30,9 @@ public struct Item: Codable, Identifiable, Equatable {
 
 public enum Failure: Error { case invalid, changed, tooLarge }
 public struct Box {
-    private static let magic = Data("KPASS003".utf8)
-    public static func legacy(_ data: Data) -> Bool { data.starts(with: Data("KPASS001".utf8)) || data.starts(with: Data("KPASS002".utf8)) }
-    public static let limit = 16 * 1024 * 1024
+    private static let magic = Data("KPASS004".utf8)
+    public static func legacy(_ data: Data) -> Bool { data.starts(with: Data("KPASS001".utf8)) || data.starts(with: Data("KPASS002".utf8)) || data.starts(with: Data("KPASS003".utf8)) }
+    public static let limit = 64 * 1024 * 1024
     public let salt: Data
     public let key: SymmetricKey
     public init(salt: Data, key: SymmetricKey) {
@@ -63,7 +63,10 @@ public struct Box {
     public func seal(_ items: [Item]) throws -> Data {
         guard salt.count == 16, key.bitCount == 256 else { throw Failure.invalid }
         let header = Self.magic + salt
-        let plain = try JSONEncoder().encode(items)
+        guard Attachment.size(items) <= Attachment.combinedLimit else { throw Failure.tooLarge }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        let plain = try encoder.encode(items)
         guard plain.count <= Self.limit - 52 else { throw Failure.tooLarge }
         guard let encrypted = try AES.GCM.seal(plain, using: key, authenticating: header).combined else { throw Failure.invalid }
         return header + encrypted
@@ -91,7 +94,7 @@ public enum Disk {
         if let previous {
             guard try read(url) == previous else { throw Failure.changed }
             if Box.legacy(previous) && !Box.legacy(data) {
-                let saved = url.deletingLastPathComponent().appendingPathComponent("Before-0.3-" + UUID().uuidString + ".kongpass")
+                let saved = url.deletingLastPathComponent().appendingPathComponent("Before-0.5-" + UUID().uuidString + ".kongpass")
                 try previous.write(to:saved, options:.withoutOverwriting)
                 guard try read(saved) == previous else { throw Failure.invalid }
             }
