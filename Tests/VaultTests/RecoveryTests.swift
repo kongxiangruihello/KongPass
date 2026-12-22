@@ -22,6 +22,20 @@ final class RecoveryTests: XCTestCase {
         try a.purge(entry,matching:hash)
         XCTAssertTrue(try a.list(.trash).isEmpty)
     }
+    func testRecoveryFromListedURLs() throws {
+        let a = Recovery(root:root,box:box)
+        let item = Item()
+        _ = try a.discard(item)
+        _ = try a.checkpoint(box.seal([item]))
+        let history = try XCTUnwrap(a.list(.history).first)
+        let trash = try XCTUnwrap(a.list(.trash).first)
+        XCTAssertEqual(try a.read(history).0,[item])
+        let (list,hash) = try a.read(trash)
+        XCTAssertEqual(list,[item])
+        try a.purge(trash,matching:hash)
+        XCTAssertTrue(try a.list(.trash).isEmpty)
+        XCTAssertEqual(try a.list(.history).count,1)
+    }
     func testRetention() throws {
         let a = Recovery(root:root,box:box)
         let t = try a.discard(Item())

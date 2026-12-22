@@ -27,15 +27,17 @@ public struct Recovery {
         return Entry(id:url,date:date,area:area)
     }
     public func list(_ area: Area) throws -> [Entry] {
-        let urls = try fm.contentsOfDirectory(at:directory(area),includingPropertiesForKeys:nil)
-        return urls.compactMap { url -> Entry? in
+        let folder = try directory(area)
+        let names = try fm.contentsOfDirectory(atPath:folder.path)
+        return names.compactMap { name -> Entry? in
+            let url = folder.appendingPathComponent(name,isDirectory:false)
             guard url.pathExtension == "kongpass",
                   UUID(uuidString:url.deletingPathExtension().lastPathComponent) != nil else { return nil }
             return try? inspect(url,area)
         }.sorted { $0.date > $1.date }
     }
     private func put(_ data: Data, _ area: Area) throws -> Entry {
-        let url = try directory(area).appendingPathComponent(UUID().uuidString + ".kongpass")
+        let url = try directory(area).appendingPathComponent(UUID().uuidString + ".kongpass",isDirectory:false)
         try Disk.checkedCopy(data,to:url)
         return try inspect(url,area)
     }
@@ -47,8 +49,8 @@ public struct Recovery {
         try put(box.seal([item]),.trash)
     }
     private func validate(_ entry: Entry) throws -> URL {
-        let path = try directory(entry.area).appendingPathComponent(entry.id.lastPathComponent)
-        guard path == entry.id else { throw Failure.invalid }
+        let path = try directory(entry.area).appendingPathComponent(entry.id.lastPathComponent,isDirectory:false)
+        guard path.path == entry.id.path else { throw Failure.invalid }
         return try inspect(path,entry.area).id
     }
     public func read(_ entry: Entry, matching digest: Data? = nil) throws -> ([Item],Data) {
