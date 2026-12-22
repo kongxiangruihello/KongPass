@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: macos-26-intel
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
         with:
@@ -20,7 +20,7 @@ jobs:
           path: dist/*
   publish:
     needs: verify
-    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 0.2.0]')
+    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 0.3.0]')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -30,6 +30,6 @@ jobs:
           name: KongPass
       - run: |
           sha256sum -c SHA256SUMS
-          gh release create v0.2.0 KongPass-0.2.0.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 0.2.0 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。新增身份证件、银行卡、软件授权、安全笔记、标签及自定义字段。0.1.1 可在应用内更新。首次改写旧库自动保存旧版加密副本，旧版不能读取升级后的库。0.1.0 用户需手动安装一次。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
+          gh release create v0.3.0 KongPass-0.3.0.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 0.3.0 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。新增菜单栏快速访问、⇧⌘空格、密码历史、动态验证码与在线安装进度条。首次写入会保留旧库副本。进度条从本版更新到后续版本时可见。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
         env:
           GH_TOKEN: ${{ github.token }}

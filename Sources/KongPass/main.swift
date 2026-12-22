@@ -21,22 +21,32 @@ struct KongPass: App {
                 Button("锁定保险箱") { store.lock() }.keyboardShortcut("l")
             }
         }
+        Window("快速访问",id:"quick") {
+            Quick(s:store)
+        }.windowResizability(.contentSize).defaultPosition(.center).windowLevel(.floating)
+        MenuBarExtra("KongPass",systemImage:"lock.shield") { Tray(s:store) }
         Settings { Preferences(s: store, updates: updates) }
     }
 }
 
 struct Root: View {
     @ObservedObject var store: Store
+    @Environment(\.openWindow) private var openWindow
     @State private var monitor: Any?
     private let workspace = NSWorkspace.shared.notificationCenter
     var body: some View {
         Group {
-            if store.box == nil { Gate(s: store) }
+            if store.box == nil { Gate(s: store).disabled(store.updating) }
             else { LibraryView(s: store) }
         }
         .id(store.generation)
         .tint(.teal)
         .onAppear {
+            let show = openWindow
+            store.shortcutReady = Shortcut.shared.install {
+                NSApp.activate(ignoringOtherApps:true)
+                show(id:"quick")
+            }
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown,.leftMouseDown,.scrollWheel,.rightMouseDown]) { event in
                 store.activity()
                 return event
@@ -91,7 +101,7 @@ struct Gate: View {
                 if p.runModal() == .OK { s.restore = p.url }
             }.buttonStyle(.link)
             if s.busy { ProgressView().controlSize(.small) }
-            Text("0.2.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("0.3.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
         }
         .onAppear {
             if let handle = try? FileHandle(forReadingFrom: s.file) {
@@ -134,7 +144,9 @@ struct LibraryView: View {
     }
     func update(_ i: Item) -> Bool {
         var list = s.items.filter { $0.id != i.id }
-        list.append(i)
+        var updated = i
+        if let old = s.items.first(where: { $0.id == i.id }) { updated.recordChange(from:old) }
+        list.append(updated)
         return s.save(list)
     }
     var body: some View {
@@ -208,6 +220,11 @@ struct LibraryView: View {
         }
         .overlay(alignment:.bottom) {
             if !s.notice.isEmpty { Text(s.notice).padding(12).background(.regularMaterial,in:Capsule()).padding() }
+        }
+        .onChange(of:s.requested,initial:true) {
+            if let id = s.requested {
+                filter = "*"; query = ""; selected = id; s.requested = nil
+            }
         }
         .sheet(item:$draft) { item in
             Editor(item:item,categories:categories) { value in

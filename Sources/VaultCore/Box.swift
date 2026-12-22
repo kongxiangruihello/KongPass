@@ -30,8 +30,8 @@ public struct Item: Codable, Identifiable, Equatable {
 
 public enum Failure: Error { case invalid, changed, tooLarge }
 public struct Box {
-    private static let magic = Data("KPASS002".utf8)
-    public static func legacy(_ data: Data) -> Bool { data.starts(with: Data("KPASS001".utf8)) }
+    private static let magic = Data("KPASS003".utf8)
+    public static func legacy(_ data: Data) -> Bool { data.starts(with: Data("KPASS001".utf8)) || data.starts(with: Data("KPASS002".utf8)) }
     public static let limit = 16 * 1024 * 1024
     public let salt: Data
     public let key: SymmetricKey
@@ -91,7 +91,7 @@ public enum Disk {
         if let previous {
             guard try read(url) == previous else { throw Failure.changed }
             if Box.legacy(previous) && !Box.legacy(data) {
-                let saved = url.deletingLastPathComponent().appendingPathComponent("Before-0.2-" + UUID().uuidString + ".kongpass")
+                let saved = url.deletingLastPathComponent().appendingPathComponent("Before-0.3-" + UUID().uuidString + ".kongpass")
                 try previous.write(to:saved, options:.withoutOverwriting)
                 guard try read(saved) == previous else { throw Failure.invalid }
             }

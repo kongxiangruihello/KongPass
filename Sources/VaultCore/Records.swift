@@ -43,6 +43,8 @@ public struct Extra: Codable, Equatable, Identifiable {
     }
 }
 public struct RecordData: Codable, Equatable {
+    public var history: [Former]?
+    public var seed: String?
     public var type: Kind
     public var tags: [String] = []
     public var fields: [Extra]
@@ -68,6 +70,7 @@ extension Item {
     }
     public var missing: String? {
         func blank(_ v: String) -> Bool { v.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }
+        if let seed = info.seed, !seed.isEmpty, OTP(seed) == nil { return "请检查动态验证码密钥或链接" }
         if blank(name) { return "请填写名称" }
         if info.fields.contains(where: { !$0.preset && (blank($0.label) || $0.value.isEmpty) }) { return "请补全或移除空白自定义字段" }
         switch info.type {

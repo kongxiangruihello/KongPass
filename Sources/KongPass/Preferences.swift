@@ -23,6 +23,7 @@ struct Preferences: View {
             } header: { Label("指纹解锁",systemImage:"touchid") }
             footer: { Text("本机所有已登记指纹均可解锁。指纹变化后请使用主密码重新配置。") }
             Section {
+                LabeledContent("快速访问",value:s.shortcutReady ? "⇧⌘ 空格" : "快捷键不可用，请使用菜单栏")
                 LabeledContent("当前版本",value:Updates.current)
                 Toggle("每天首次启动时检查更新",isOn:$automatic)
                 Button("检查更新…") { updates.check(s) }.disabled(updates.busy || s.busy)

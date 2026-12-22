@@ -3,9 +3,12 @@ import AppKit
 import VaultCore
 
 @MainActor final class Store: ObservableObject {
+    @Published var requested: UUID?
+    @Published var shortcutReady = false
     @Published var items = [Item]()
     @Published var box: Box?
     @Published var error = ""
+    @Published var updating = false
     @Published var busy = false
     @Published var notice = ""
     @Published var restore: URL?
@@ -27,6 +30,7 @@ import VaultCore
         operation = UUID()
         box = nil
         snapshot = nil
+        requested = nil
         items = []
         biometric = false
         touchStatus = ""
@@ -56,7 +60,7 @@ import VaultCore
         DispatchQueue.main.asyncAfter(deadline: .now()+3) { if self.notice == s { self.notice = "" } }
     }
     func authenticate(_ pass: String, touch: Bool = false, creating: Bool = false) {
-        guard !busy, box == nil, !creating || pass.count >= 12 else { return }
+        guard !updating, !busy, box == nil, !creating || pass.count >= 12 else { return }
         busy = true
         let token = UUID()
         operation = token

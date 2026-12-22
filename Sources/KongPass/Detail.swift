@@ -83,6 +83,30 @@ struct Detail: View {
                         if !f.value.isEmpty { ValueRow(store:s,label:f.label,value:f.value,secret:f.secret) }
                     }
                 }.background(Color.secondary.opacity(0.07),in:RoundedRectangle(cornerRadius:14))
+                if let code = OTP(item.info.seed ?? "") {
+                    TimelineView(.periodic(from:.now,by:1)) { time in
+                        VStack(alignment:.leading,spacing:8) {
+                            HStack {
+                                Text("动态验证码").font(.headline)
+                                Spacer()
+                                Text("\(code.remaining(time.date)) 秒").foregroundStyle(.secondary)
+                            }
+                            HStack {
+                                Text(code.code(time.date)).font(.title.monospacedDigit()).tracking(4)
+                                Spacer()
+                                Button("复制验证码") { s.copy(code.code()) }
+                            }
+                            ProgressView(value:Double(code.remaining(time.date)),total:Double(code.period))
+                        }.padding().background(.teal.opacity(0.08),in:RoundedRectangle(cornerRadius:14))
+                    }
+                }
+                if let old = item.info.history, !old.isEmpty {
+                    DisclosureGroup("密码历史（\(old.count)）") {
+                        ForEach(old) { h in
+                            ValueRow(store:s,label:"替换于 " + h.replaced.formatted(),value:h.password,secret:true)
+                        }
+                    }
+                }
                 if kind != .memo && !item.note.isEmpty {
                     Text("备注").font(.caption).foregroundStyle(.secondary)
                     Text(verbatim:item.note)
@@ -132,6 +156,17 @@ struct Editor: View {
                             if field.secret { SecureField(field.label,text:$field.value) }
                             else { TextField(field.label,text:$field.value) }
                         }
+                    }
+                }
+                if kind == .login {
+                    Section("动态验证码 · TOTP") {
+                        SecureField("Base32 密钥或 otpauth 链接",text:Binding(get:{ item.info.seed ?? "" },set:{ item.info.seed = $0.isEmpty ? nil : $0 }))
+                        if item.info.seed != nil {
+                            Button("移除动态验证码",role:.destructive) { item.info.seed = nil }
+                        }
+                    }
+                    if let history = item.info.history, !history.isEmpty {
+                        Button("保存时清除已有密码历史（\(history.count) 条）",role:.destructive) { item.info.history = nil }
                     }
                 }
                 Section("自定义字段") {
