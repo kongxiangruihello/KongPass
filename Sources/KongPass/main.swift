@@ -54,6 +54,7 @@ struct Gate: View {
     @State private var pass = ""
     @State private var again = ""
     @State private var confirm = false
+    @State private var canTouch = false
     var creating: Bool { !s.exists && s.restore == nil }
     func submit() {
         s.authenticate(pass, creating: creating)
@@ -74,8 +75,7 @@ struct Gate: View {
                 if s.restore != nil && s.exists { confirm = true } else { submit() }
             }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                 .disabled(pass.isEmpty || (creating && (pass.count < 12 || pass != again)))
-            if s.restore == nil && s.exists, let data = try? Disk.read(s.file), let salt = try? Box.getSalt(data),
-               UserDefaults.standard.bool(forKey: "touch." + salt.base64EncodedString()) {
+            if s.restore == nil && canTouch {
                 Button("使用 Touch ID", systemImage: "touchid") { s.authenticate("", touch: true) }
             }
             Button(s.restore == nil ? "从加密备份恢复…" : "取消恢复") {
@@ -86,6 +86,14 @@ struct Gate: View {
             }.buttonStyle(.link)
             if s.busy { ProgressView().controlSize(.small) }
             Text("0.1.0 测试版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+        }
+        .onAppear {
+            if let handle = try? FileHandle(forReadingFrom: s.file) {
+                defer { try? handle.close() }
+                if let header = try? handle.read(upToCount: 52), let salt = try? Box.getSalt(header) {
+                    canTouch = UserDefaults.standard.bool(forKey: "touch." + salt.base64EncodedString())
+                }
+            }
         }
         .controlSize(.large).frame(width: 330).disabled(s.busy)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

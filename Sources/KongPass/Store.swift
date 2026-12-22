@@ -55,7 +55,7 @@ import VaultCore
         DispatchQueue.main.asyncAfter(deadline: .now()+3) { if self.notice == s { self.notice = "" } }
     }
     func authenticate(_ pass: String, touch: Bool = false, creating: Bool = false) {
-        guard !busy, box == nil else { return }
+        guard !busy, box == nil, !creating || pass.count >= 12 else { return }
         busy = true
         let token = UUID()
         operation = token
@@ -80,6 +80,8 @@ import VaultCore
                         attributes: [.posixPermissions: 0o700])
                     var previous: Data?
                     if source != nil && exists {
+                        let length = try local.resourceValues(forKeys: [.fileSizeKey]).fileSize
+                        guard let length, length <= 2 * Box.limit else { throw Failure.tooLarge }
                         let prior = try Data(contentsOf: local)
                         let path = base.appendingPathComponent("BeforeRestore-\(UUID()).kongpass")
                         try prior.write(to: path, options: .withoutOverwriting)
