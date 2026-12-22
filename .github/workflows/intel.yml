@@ -1,0 +1,21 @@
+name: Intel macOS compatibility
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/intel.yml', 'Sources/**', 'Tests/**', 'Package.swift', 'build.sh', 'release/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compatibility:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KongPass-universal
+          path: dist/*
+          if-no-files-found: error
