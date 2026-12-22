@@ -35,7 +35,8 @@ import VaultCore
     @Published var busy = false
     @Published var syncing = false
     @Published var notice = ""
-    @Published var restore: URL?
+    private var verifiedDigest: Data?
+    @Published var restore: URL? { didSet { verifiedDigest = nil } }
     @Published var generation = UUID()
     @Published var biometric = false
     private var snapshot: Data?
@@ -146,11 +147,18 @@ import VaultCore
                 }.value
                 guard token == operation else { return }
                 let (b, records, bytes) = result
+                if source != nil && !verifyOnly, let verifiedDigest, Data(SHA256.hash(data:bytes)) != verifiedDigest {
+                    self.error = "备份在验证后发生变化。请重新验证后再恢复。"
+                    busy = false
+                    return
+                }
                 if verifyOnly {
+                    verifiedDigest = Data(SHA256.hash(data:bytes))
                     gateNotice = "验证通过 · \(records.items.count) 项 · \(records.fileBytes) 字节附件。没有写入或替换任何保险箱。"
                     busy = false
                     return
                 }
+                if let source, try Disk.read(source) != bytes { throw Failure.changed }
                 if creating || source != nil {
                     try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true,
                         attributes: [.posixPermissions: 0o700])
@@ -249,12 +257,12 @@ import VaultCore
         }
     }
     func importAccounts(_ incoming: [Item]) -> Bool {
-        guard let snapshot, box != nil, !incoming.isEmpty else { return false }
+        guard !busy, !syncing, let snapshot, box != nil, !incoming.isEmpty else { return false }
         do {
             let target = base.appendingPathComponent("BeforeImport-" + UUID().uuidString + ".kongpass")
             try Disk.checkedCopy(snapshot,to:target)
             guard save(items + incoming) else { error = ""; return false }
-            message("已导入 " + String(incoming.count) + " 个登录账户")
+            message("已导入 " + String(incoming.count) + " 个项目")
             return true
         } catch { return false }
     }

@@ -109,7 +109,7 @@ struct Gate: View {
                 if p.runModal() == .OK, s.generation == token { s.restore = p.url }
             }.buttonStyle(.link)
             if s.busy { ProgressView().controlSize(.small) }
-            Text("1.0.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("1.0.1 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:310).padding(30)
                 .background(.regularMaterial,in:RoundedRectangle(cornerRadius:24))
                 .shadow(color:.black.opacity(0.06),radius:18,y:9)
@@ -141,6 +141,7 @@ struct LibraryView: View {
     @State private var passwordSheet = false
     @State private var moving = false
     @State private var sourceCategory = ""
+    @State private var pickingBackup = false
     @State private var recovering = false
     @State private var syncSheet = false
     @State private var draft: Item?
@@ -198,6 +199,7 @@ struct LibraryView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment:.leading, spacing:10) {
+                    Button("从备份找回项目…",systemImage:"arrow.down.doc") { pickingBackup = true }
                     Button("回收站与历史…",systemImage:"clock.arrow.circlepath") { recovering = true }
                     Button("手动同步…",systemImage:"arrow.triangle.2.circlepath") { syncSheet = true }
                     Button("导入账户 CSV…",systemImage:"square.and.arrow.down") { importing = true }
@@ -267,6 +269,11 @@ struct LibraryView: View {
         .sheet(isPresented:$passwordSheet) { PasswordSheet(s:s) }
         .sheet(isPresented:$moving) {
             CategoryRename(s:s,source:sourceCategory) { name in filter = "c:" + name; query = ""; selected = nil }
+        }
+        .sheet(isPresented:$pickingBackup) {
+            BackupPicker(s:s) { id in
+                filter = "*"; query = ""; selected = id; pickingBackup = false
+            }
         }
         .sheet(isPresented:$recovering) {
             RecoveryView(s:s) { id in
