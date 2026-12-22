@@ -4,18 +4,24 @@ import AppKit
 
 struct KongPass: App {
     @StateObject private var store = Store()
+    @StateObject private var updates = Updates()
     var body: some Scene {
         Window("KongPass", id: "vault") {
             Root(store: store)
+                .task { updates.automaticCheck(store) }
                 .frame(minWidth: 900, minHeight: 580)
                 .onDisappear { store.lock() }
         }
         .defaultSize(width: 1080, height: 680)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("检查更新…") { updates.check(store) }.disabled(updates.busy || store.busy)
+            }
             CommandGroup(replacing: .newItem) {
                 Button("锁定保险箱") { store.lock() }.keyboardShortcut("l")
             }
         }
+        Settings { Preferences(s: store, updates: updates) }
     }
 }
 
@@ -85,13 +91,13 @@ struct Gate: View {
                 if p.runModal() == .OK { s.restore = p.url }
             }.buttonStyle(.link)
             if s.busy { ProgressView().controlSize(.small) }
-            Text("0.1.0 测试版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("0.1.1 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
         }
         .onAppear {
             if let handle = try? FileHandle(forReadingFrom: s.file) {
                 defer { try? handle.close() }
                 if let header = try? handle.read(upToCount: 52), let salt = try? Box.getSalt(header) {
-                    canTouch = UserDefaults.standard.bool(forKey: "touch." + salt.base64EncodedString())
+                    canTouch = Finger.enabled(salt)
                 }
             }
         }
@@ -139,7 +145,7 @@ struct LibraryView: View {
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment:.leading, spacing:14) {
                     Button("导出加密备份…",systemImage:"externaldrive") { s.backup() }
-                    Button(s.biometric ? "关闭 Touch ID" : "启用 Touch ID",systemImage:"touchid") { s.toggleTouch() }
+                    SettingsLink { Label("指纹与更新设置", systemImage:"gearshape") }
                     Text("闲置 5 分钟自动锁定").font(.caption).foregroundStyle(.secondary)
                 }.buttonStyle(.plain).padding()
             }.navigationSplitViewColumnWidth(min: 165, ideal: 190)

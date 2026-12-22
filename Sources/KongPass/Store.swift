@@ -18,7 +18,7 @@ import VaultCore
     private let base = URL.applicationSupportDirectory.appendingPathComponent("KongPass")
     var file: URL { base.appendingPathComponent("vault.kongpass") }
     var exists: Bool { FileManager.default.fileExists(atPath: file.path) }
-    private func pref(_ b: Box) -> String { "touch." + b.salt.base64EncodedString() }
+    @Published var touchStatus = ""
     func activity() { last = ProcessInfo.processInfo.systemUptime }
     func tick() {
         if box != nil && ProcessInfo.processInfo.systemUptime - last >= 300 { lock() }
@@ -29,6 +29,7 @@ import VaultCore
         snapshot = nil
         items = []
         biometric = false
+        touchStatus = ""
         busy = false
         restore = nil
         generation = UUID()
@@ -98,7 +99,7 @@ import VaultCore
                 }
                 snapshot = bytes
                 items = records
-                biometric = UserDefaults.standard.bool(forKey: pref(b))
+                biometric = Finger.enabled(b.salt)
                 restore = nil
                 activity()
                 box = b
@@ -123,13 +124,30 @@ import VaultCore
             return false
         }
     }
-    func toggleTouch() {
-        guard let box else { return }
-        do {
-            if biometric { try Finger.remove(box.salt) } else { try Finger.enroll(box) }
-            biometric.toggle()
-            UserDefaults.standard.set(biometric, forKey: pref(box))
-        } catch { self.error = "无法更改 Touch ID。请检查指纹登记与应用签名。主密码仍然可用。" }
+    func configureTouch(remove: Bool = false) {
+        guard let box, !busy else { return }
+        let token = operation
+        busy = true
+        touchStatus = ""
+        Task {
+            do {
+                if remove {
+                    try FileManager.default.removeItem(at: Finger.file(box.salt))
+                    biometric = false
+                    touchStatus = "已关闭本机指纹解锁。"
+                } else {
+                    let record = try await Task.detached { try Finger.make(box) }.value
+                    guard token == operation else { return }
+                    try record.write(to: Finger.file(box.salt), options: .atomic)
+                    biometric = true
+                    touchStatus = "指纹验证成功。锁定保险箱后即可使用 Touch ID。"
+                }
+            } catch {
+                guard token == operation else { return }
+                touchStatus = Finger.problem ?? "操作未完成，原设置未改变。请重试或使用主密码。"
+            }
+            busy = false
+        }
     }
     func backup() {
         let p = NSSavePanel()

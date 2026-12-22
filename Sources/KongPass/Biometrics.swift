@@ -1,37 +1,67 @@
+import Foundation
 import LocalAuthentication
 import CryptoKit
 import VaultCore
 import Security
 
 enum Finger {
-    static func query(_ salt: Data) -> [String:Any] {
-        [kSecClass as String:kSecClassGenericPassword,
-         kSecAttrService as String:"com.kongoffice.KongPass.unlock",
-         kSecAttrAccount as String:salt.base64EncodedString(),
-         kSecUseDataProtectionKeychain as String:true]
+    struct Record: Codable {
+        let enclave: Data
+        let peer: Data
+        let wrapped: Data
     }
-    static func enroll(_ box: Box) throws {
-        guard LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil),
-              let acl = SecAccessControlCreateWithFlags(nil,kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-                .biometryCurrentSet,nil) else { throw Failure.invalid }
-        var q = query(box.salt)
-        q[kSecAttrAccessControl as String] = acl
-        q[kSecValueData as String] = box.key.withUnsafeBytes { Data($0) }
-        guard SecItemAdd(q as CFDictionary,nil) == errSecSuccess else { throw Failure.invalid }
+    static func file(_ salt: Data) -> URL {
+        let id = salt.map { String(format: "%02x", $0) }.joined()
+        return URL.applicationSupportDirectory.appendingPathComponent("KongPass/touch-\(id).json")
     }
-    static func remove(_ salt: Data) throws {
-        let result = SecItemDelete(query(salt) as CFDictionary)
-        guard result == errSecSuccess || result == errSecItemNotFound else { throw Failure.invalid }
+    static func enabled(_ salt: Data) -> Bool {
+        FileManager.default.fileExists(atPath: file(salt).path)
+    }
+    static var problem: String? {
+        let context = LAContext()
+        var error: NSError?
+        guard SecureEnclave.isAvailable else { return "此 Mac 不支持安全隔区，请用主密码解锁。" }
+        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error),
+              context.biometryType == .touchID else {
+            return error?.localizedDescription ?? "请先在系统设置中添加 Touch ID 指纹。"
+        }
+        return nil
+    }
+    static func context() -> LAContext {
+        let c = LAContext()
+        c.localizedReason = "使用 Touch ID 访问 KongPass 本机保险箱"
+        c.localizedFallbackTitle = ""
+        return c
+    }
+    typealias DeviceKey = SecureEnclave.P256.KeyAgreement.PrivateKey
+    static func wrappingKey(_ key: DeviceKey, peer: Data, salt: Data) throws -> SymmetricKey {
+        let pub = try P256.KeyAgreement.PublicKey(x963Representation: peer)
+        let secret = try key.sharedSecretFromKeyAgreement(with: pub)
+        return secret.hkdfDerivedSymmetricKey(using: SHA256.self, salt: salt,
+            sharedInfo: Data("KongPass/TouchID/v1".utf8), outputByteCount: 32)
+    }
+    static func make(_ box: Box) throws -> Data {
+        guard problem == nil, let acl = SecAccessControlCreateWithFlags(nil,
+            kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage,.biometryCurrentSet], nil)
+            else { throw Failure.invalid }
+        let auth = context()
+        defer { auth.invalidate() }
+        let key = try DeviceKey(compactRepresentable: false, accessControl: acl, authenticationContext: auth)
+        let peer = P256.KeyAgreement.PrivateKey().publicKey.x963Representation
+        let restored = try DeviceKey(dataRepresentation: key.dataRepresentation, authenticationContext: auth)
+        let wrap = try wrappingKey(restored, peer: peer, salt: box.salt)
+        guard let data = try AES.GCM.seal(box.key.withUnsafeBytes { Data($0) }, using: wrap,
+            authenticating: box.salt).combined else { throw Failure.invalid }
+        return try JSONEncoder().encode(Record(enclave:key.dataRepresentation,peer:peer,wrapped:data))
     }
     static func unlock(_ salt: Data) throws -> Box {
-        var q = query(salt)
-        let context = LAContext()
-        context.localizedReason = "解锁 KongPass 保险箱"
-        q[kSecUseAuthenticationContext as String] = context
-        q[kSecReturnData as String] = true
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary,&result) == errSecSuccess,
-              let data = result as? Data, data.count == 32 else { throw Failure.invalid }
-        return Box(salt: salt, key: SymmetricKey(data: data))
+        let r = try JSONDecoder().decode(Record.self, from: Data(contentsOf:file(salt)))
+        let auth = context()
+        defer { auth.invalidate() }
+        let key = try DeviceKey(dataRepresentation:r.enclave,authenticationContext:auth)
+        let wrap = try wrappingKey(key, peer:r.peer, salt:salt)
+        let data = try AES.GCM.open(AES.GCM.SealedBox(combined:r.wrapped),using:wrap,authenticating:salt)
+        guard data.count == 32 else { throw Failure.invalid }
+        return Box(salt:salt,key:SymmetricKey(data:data))
     }
 }

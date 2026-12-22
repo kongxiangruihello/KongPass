@@ -25,7 +25,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>KongPass.icns</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleVersion</key><string>2</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>
@@ -44,3 +44,28 @@ fi
 ditto -c -k --keepParent "$app" "dist/KongPass-$version.zip"
 unzip -tq "dist/KongPass-$version.zip"
 (cd dist && shasum -a 256 "KongPass-$version.zip" > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
+
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    work=$(mktemp -d)
+    cp Sources/KongPass/Installer.swift "$work/main.swift"
+    sed -i '' 's/import VaultCore/enum Failure: Error { case invalid }/' "$work/main.swift"
+    cat >> "$work/main.swift" <<'SWIFT'
+let dest = URL(fileURLWithPath:CommandLine.arguments[1])
+let zip = URL(fileURLWithPath:CommandLine.arguments[2])
+let marker = dest.appendingPathComponent("old")
+try FileManager.default.createDirectory(at:dest,withIntermediateDirectories:true)
+try Data("old".utf8).write(to:marker)
+do {
+    _ = try Installer.install(zip,at:dest,version:"0.0.0")
+    fatalError("Wrong version accepted")
+} catch Failure.invalid {}
+precondition(FileManager.default.fileExists(atPath:marker.path))
+let backup = try Installer.install(zip,at:dest,version:CommandLine.arguments[3])
+precondition(FileManager.default.fileExists(atPath:backup.appendingPathComponent("old").path))
+try Installer.run("/usr/bin/codesign",["--verify","--strict",dest.path])
+_ = try FileManager.default.replaceItemAt(dest,withItemAt:backup)
+precondition(FileManager.default.fileExists(atPath:marker.path))
+print("Update install and rollback OK")
+SWIFT
+    swift "$work/main.swift" "$work/KongPass.app" "$PWD/dist/KongPass-$version.zip" "$version"
+fi
