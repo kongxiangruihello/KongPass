@@ -1,57 +1,95 @@
 import SwiftUI
 import VaultCore
 
+extension Kind {
+    var tint: Color {
+        switch self {
+        case .login: return .teal
+        case .identity: return .indigo
+        case .card: return .blue
+        case .license: return .purple
+        case .memo: return .orange
+        }
+    }
+    func badge(_ side: CGFloat) -> some View {
+        Image(systemName:symbol).font(.system(size:side*0.46,weight:.medium))
+            .foregroundStyle(tint).frame(width:side,height:side)
+            .background(tint.opacity(0.13),in:RoundedRectangle(cornerRadius:side*0.27))
+    }
+}
+
+private struct ValueRow: View {
+    @ObservedObject var store: Store
+    let label: String
+    let value: String
+    var secret = false
+    @State private var revealed = false
+    var body: some View {
+        HStack(spacing:12) {
+            VStack(alignment:.leading,spacing:6) {
+                Text(verbatim:label).font(.caption).foregroundStyle(.secondary)
+                Text(verbatim: secret && !revealed ? "••••••••••••" : value)
+                    .font(.system(.body, design:secret ? .monospaced : .default))
+                    .fixedSize(horizontal:false,vertical:true)
+            }
+            Spacer()
+            if secret {
+                Button(revealed ? "隐藏" : "显示",systemImage:revealed ? "eye.slash" : "eye") { revealed.toggle() }
+                    .help(revealed ? "隐藏" : "显示 15 秒")
+            }
+            Button("复制" + label, systemImage:"doc.on.doc") { store.copy(value) }.help("复制" + label)
+        }.labelStyle(.iconOnly).buttonStyle(.borderless).padding(14)
+        .task(id:revealed) {
+            if revealed {
+                try? await Task.sleep(for:.seconds(15))
+                if !Task.isCancelled { revealed = false }
+            }
+        }
+        .onChange(of:value) { revealed = false }
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didResignActiveNotification)) { _ in revealed = false }
+    }
+}
+
 struct Detail: View {
     @ObservedObject var s: Store
     let item: Item
     let edit: () -> Void
     let favorite: () -> Void
     let delete: () -> Void
-    @State private var reveal = false
-    func field(_ label: String, _ value: String, secret: Bool = false) -> some View {
-        HStack {
-            VStack(alignment:.leading,spacing:6) {
-                Text(label).font(.caption).foregroundStyle(.secondary)
-                Text(verbatim: secret && !reveal ? "••••••••••••" : value)
-                    .font(.system(.body, design: secret ? .monospaced : .default))
-            }
-            Spacer()
-            if secret {
-                Button(reveal ? "隐藏" : "显示",systemImage:reveal ? "eye.slash" : "eye") { reveal.toggle() }
-            }
-            Button("复制" + label,systemImage:"doc.on.doc") { s.copy(value) }
-        }.labelStyle(.iconOnly).buttonStyle(.borderless).padding(14)
-    }
+    var kind: Kind { item.info.type }
     var body: some View {
         ScrollView {
-            VStack(alignment:.leading,spacing:20) {
-                HStack {
-                    VStack(alignment:.leading,spacing:6) {
-                        Text(item.name).font(.title.bold())
-                        Text(item.category).foregroundStyle(.secondary)
+            VStack(alignment:.leading,spacing:18) {
+                HStack(spacing:12) {
+                    kind.badge(48)
+                    VStack(alignment:.leading,spacing:5) {
+                        Text(verbatim:item.name).font(.title2.bold())
+                        Text(kind.title + "  ·  " + item.category).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("收藏",systemImage:item.star ? "star.fill" : "star", action:favorite)
+                    Button(item.star ? "取消收藏" : "收藏",systemImage:item.star ? "star.fill" : "star",action:favorite)
                         .labelStyle(.iconOnly).foregroundStyle(.orange)
                     Button("编辑",action:edit).keyboardShortcut("e")
                 }
-                VStack(spacing:0) {
-                    if !item.login.isEmpty { field("用户名",item.login); Divider() }
-                    field("密码",item.password,secret:true)
-                    if !item.site.isEmpty { Divider(); field("网站",item.site) }
-                }.background(Color.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:14))
-                if !item.note.isEmpty {
+                if !item.info.tags.isEmpty {
+                    Text(item.info.tags.map { "#" + $0 }.joined(separator:"   ")).font(.callout).foregroundStyle(kind.tint)
+                }
+                VStack(spacing:1) {
+                    if !item.login.isEmpty { ValueRow(store:s,label:"用户名",value:item.login) }
+                    if !item.password.isEmpty { ValueRow(store:s,label:"密码",value:item.password,secret:true) }
+                    if !item.site.isEmpty { ValueRow(store:s,label:"网站",value:item.site) }
+                    if kind == .memo { ValueRow(store:s,label:"笔记正文",value:item.note,secret:true) }
+                    ForEach(item.info.fields) { f in
+                        if !f.value.isEmpty { ValueRow(store:s,label:f.label,value:f.value,secret:f.secret) }
+                    }
+                }.background(Color.secondary.opacity(0.07),in:RoundedRectangle(cornerRadius:14))
+                if kind != .memo && !item.note.isEmpty {
                     Text("备注").font(.caption).foregroundStyle(.secondary)
                     Text(verbatim:item.note)
                 }
                 Divider()
-                Button("删除账户…",role:.destructive,action:delete).buttonStyle(.borderless)
-            }.padding(30)
-        }.task(id:reveal) {
-            if reveal {
-                try? await Task.sleep(for:.seconds(15))
-                if !Task.isCancelled { reveal = false }
-            }
+                Button("删除项目…",role:.destructive,action:delete).buttonStyle(.borderless)
+            }.padding(26)
         }
     }
 }
@@ -63,19 +101,57 @@ struct Editor: View {
     let categories: [String]
     let save: (Item) -> Void
     @State private var length = 24
+    @State private var tags = ""
+    var kind: Kind { item.info.type }
     var body: some View {
-        VStack {
+        VStack(spacing:0) {
+            HStack {
+                kind.badge(36)
+                Text(kind.title).font(.title3.bold())
+                Spacer()
+                Toggle("收藏",isOn:$item.star).toggleStyle(.button)
+            }.padding()
             Form {
-                Section("登录账户") {
+                Section {
                     TextField("名称",text:$item.name)
-                    TextField("用户名",text:$item.login)
-                    SecureField("密码",text:$item.password)
-                    HStack {
-                        Stepper("长度  \(length)",value:$length,in:12...64)
-                        Spacer()
-                        Button("生成随机密码") { item.password = Item.generate(length) }
+                    if kind == .login {
+                        TextField("用户名",text:$item.login)
+                        SecureField("密码",text:$item.password)
+                        HStack {
+                            Stepper("长度  \(length)",value:$length,in:12...64)
+                            Spacer()
+                            Button("生成随机密码") { item.password = Item.generate(length) }
+                        }
                     }
-                    TextField("网站",text:$item.site)
+                    if kind == .login || kind == .license { TextField("网站",text:$item.site) }
+                    if kind == .memo {
+                        TextField("笔记正文",text:$item.note,axis:.vertical).lineLimit(6...16).autocorrectionDisabled()
+                    }
+                    ForEach($item.info.fields) { $field in
+                        if field.preset {
+                            if field.secret { SecureField(field.label,text:$field.value) }
+                            else { TextField(field.label,text:$field.value) }
+                        }
+                    }
+                }
+                Section("自定义字段") {
+                    ForEach($item.info.fields) { $field in
+                        if !field.preset {
+                            VStack(alignment:.leading) {
+                                HStack {
+                                    TextField("字段名称",text:$field.label)
+                                    Toggle("隐藏内容",isOn:$field.secret)
+                                    Button("移除",systemImage:"minus.circle") {
+                                        let id = field.id
+                                        item.info.fields.removeAll { $0.id == id }
+                                    }.labelStyle(.iconOnly).buttonStyle(.borderless)
+                                }
+                                if field.secret { SecureField("内容",text:$field.value) }
+                                else { TextField("内容",text:$field.value) }
+                            }
+                        }
+                    }
+                    Button("添加字段",systemImage:"plus.circle") { item.info.fields.append(Extra()) }
                 }
                 Section("整理") {
                     HStack {
@@ -84,22 +160,25 @@ struct Editor: View {
                             ForEach(categories,id:\.self) { c in Button(c) { item.category = c } }
                         }.fixedSize()
                     }
-                    Toggle("收藏",isOn:$item.star)
-                    TextField("备注",text:$item.note,axis:.vertical).lineLimit(3...7)
+                    TextField("标签",text:$tags,prompt:Text("用逗号分隔，如 教学，科研"))
+                    if kind != .memo { TextField("备注",text:$item.note,axis:.vertical).lineLimit(2...7) }
                 }
             }.formStyle(.grouped)
             if !s.error.isEmpty { Text(s.error).foregroundStyle(.red) }
             HStack {
                 Button("取消") { s.error = ""; dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
+                if let missing = item.missing { Text(missing).font(.caption).foregroundStyle(.secondary) }
                 Button("保存") {
                     item.name = item.name.trimmingCharacters(in:.whitespacesAndNewlines)
                     item.category = item.category.trimmingCharacters(in:.whitespacesAndNewlines)
                     if item.category.isEmpty { item.category = "个人" }
+                    item.info.tags = Item.tags(from:tags)
                     s.error = ""
                     save(item)
-                }.keyboardShortcut(.defaultAction).disabled(item.name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || item.password.isEmpty)
+                }.keyboardShortcut(.defaultAction).disabled(item.missing != nil)
             }.padding()
-        }.frame(width:490,height:560)
+        }.frame(width:540,height:590)
+        .onAppear { tags = item.info.tags.joined(separator:"，") }
     }
 }

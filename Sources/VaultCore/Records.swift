@@ -1,0 +1,84 @@
+import Foundation
+
+public enum Kind: String, Codable, CaseIterable {
+    case login, identity, card, license, memo
+    public var title: String {
+        switch self {
+        case .login: return "登录账户"
+        case .identity: return "身份证件"
+        case .card: return "银行卡"
+        case .license: return "软件授权"
+        case .memo: return "安全笔记"
+        }
+    }
+    public var symbol: String {
+        switch self {
+        case .login: return "key.fill"
+        case .identity: return "person.text.rectangle.fill"
+        case .card: return "creditcard.fill"
+        case .license: return "app.badge.fill"
+        case .memo: return "note.text"
+        }
+    }
+    public var template: [Extra] {
+        switch self {
+        case .login, .memo: return []
+        case .identity: return [Extra("证件号码"), Extra("姓名",false), Extra("证件类型",false), Extra("签发机关",false), Extra("有效期至",false)]
+        case .card: return [Extra("卡号"), Extra("持卡人",false), Extra("发卡银行",false), Extra("有效期",false)]
+        case .license: return [Extra("授权码"), Extra("注册邮箱",false), Extra("版本",false), Extra("授权期限",false), Extra("购买日期",false)]
+        }
+    }
+}
+
+public struct Extra: Codable, Equatable, Identifiable {
+    public var id = UUID()
+    public var label: String
+    public var value = ""
+    public var secret: Bool
+    public var preset: Bool
+    public init(_ name: String = "", _ masked: Bool = true) {
+        label = name
+        secret = masked
+        preset = !name.isEmpty
+    }
+}
+public struct RecordData: Codable, Equatable {
+    public var type: Kind
+    public var tags: [String] = []
+    public var fields: [Extra]
+    public init(_ kind: Kind) {
+        type = kind
+        fields = kind.template
+    }
+}
+extension Item {
+    public init(kind: Kind) {
+        self.init()
+        data = RecordData(kind)
+    }
+    public var info: RecordData {
+        get { data ?? RecordData(.login) }
+        set { data = newValue }
+    }
+    public static func tags(from text: String) -> [String] {
+        var seen = Set<String>()
+        return text.components(separatedBy: CharacterSet(charactersIn:",，、;；\n"))
+            .map { $0.trimmingCharacters(in:.whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+    }
+    public var missing: String? {
+        func blank(_ v: String) -> Bool { v.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }
+        if blank(name) { return "请填写名称" }
+        if info.fields.contains(where: { !$0.preset && (blank($0.label) || $0.value.isEmpty) }) { return "请补全或移除空白自定义字段" }
+        switch info.type {
+        case .login: return password.isEmpty ? "请填写密码" : nil
+        case .memo: return blank(note) ? "请填写笔记正文" : nil
+        default: return blank(info.fields.first?.value ?? "") ? "请填写" + (info.fields.first?.label ?? "主要字段") : nil
+        }
+    }
+    public func included(in filter: String?) -> Bool {
+        guard let filter else { return true }
+        return filter == "*" || (filter == "+" && star) || filter == "c:" + category ||
+            filter == "k:" + info.type.rawValue || info.tags.contains { "t:" + $0 == filter }
+    }
+}

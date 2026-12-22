@@ -7,9 +7,17 @@ public struct Item: Codable, Identifiable, Equatable {
     public var id = UUID()
     public var name = "", login = "", password = "", site = "", note = "", category = "个人"
     public var star = false
+    var data: RecordData?
     public init() {}
     public func matches(_ query: String) -> Bool {
-        query.isEmpty || [name, login, site, note, category].contains { $0.localizedStandardContains(query) }
+        if query.isEmpty { return true }
+        var tokens = [name, login, site, category, info.type.title] + info.tags
+        if info.type != .memo { tokens.append(note) }
+        for field in info.fields {
+            tokens.append(field.label)
+            if !field.secret { tokens.append(field.value) }
+        }
+        return tokens.contains { $0.localizedStandardContains(query) }
     }
     public static func generate(_ count: Int = 24) -> String {
         let groups = ["ABCDEFGHJKLMNPQRSTUVWXYZ","abcdefghijkmnopqrstuvwxyz","23456789","!@#$%&*+-=?_"]
@@ -22,7 +30,8 @@ public struct Item: Codable, Identifiable, Equatable {
 
 public enum Failure: Error { case invalid, changed, tooLarge }
 public struct Box {
-    private static let magic = Data("KPASS001".utf8)
+    private static let magic = Data("KPASS002".utf8)
+    public static func legacy(_ data: Data) -> Bool { data.starts(with: Data("KPASS001".utf8)) }
     public static let limit = 16 * 1024 * 1024
     public let salt: Data
     public let key: SymmetricKey
@@ -31,7 +40,7 @@ public struct Box {
         self.key = key
     }
     public static func getSalt(_ data: Data) throws -> Data {
-        guard data.count >= 52, data.count <= limit, data.starts(with: magic) else { throw Failure.invalid }
+        guard data.count >= 52, data.count <= limit, (data.starts(with: magic) || legacy(data)) else { throw Failure.invalid }
         return Data(data.dropFirst(8).prefix(16))
     }
     public static func derive(_ password: String, salt: Data? = nil) throws -> Box {
@@ -62,7 +71,7 @@ public struct Box {
     public func open(_ data: Data) throws -> [Item] {
         guard try Self.getSalt(data) == salt else { throw Failure.invalid }
         let sealed = try AES.GCM.SealedBox(combined: data.dropFirst(24))
-        let clear = try AES.GCM.open(sealed, using: key, authenticating: Self.magic + salt)
+        let clear = try AES.GCM.open(sealed, using: key, authenticating: data.prefix(24))
         let items = try JSONDecoder().decode([Item].self, from: clear)
         guard Set(items.map(\.id)).count == items.count else { throw Failure.invalid }
         return items
@@ -81,6 +90,11 @@ public enum Disk {
         _ = try Box.getSalt(data)
         if let previous {
             guard try read(url) == previous else { throw Failure.changed }
+            if Box.legacy(previous) && !Box.legacy(data) {
+                let saved = url.deletingLastPathComponent().appendingPathComponent("Before-0.2-" + UUID().uuidString + ".kongpass")
+                try previous.write(to:saved, options:.withoutOverwriting)
+                guard try read(saved) == previous else { throw Failure.invalid }
+            }
             try data.write(to: url, options: .atomic)
         } else {
             try data.write(to: url, options: .withoutOverwriting)
