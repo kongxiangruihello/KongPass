@@ -1,0 +1,89 @@
+import Foundation
+import CommonCrypto
+import CryptoKit
+import Security
+
+public struct Item: Codable, Identifiable, Equatable {
+    public var id = UUID()
+    public var name = "", login = "", password = "", site = "", note = "", category = "个人"
+    public var star = false
+    public init() {}
+    public func matches(_ query: String) -> Bool {
+        query.isEmpty || [name, login, site, note, category].contains { $0.localizedStandardContains(query) }
+    }
+    public static func generate(_ count: Int = 24) -> String {
+        let groups = ["ABCDEFGHJKLMNPQRSTUVWXYZ","abcdefghijkmnopqrstuvwxyz","23456789","!@#$%&*+-=?_"]
+        let pool = groups.joined()
+        var chars = groups.map { $0.randomElement()! }
+        for _ in 4..<max(4,count) { chars.append(pool.randomElement()!) }
+        return String(chars.shuffled())
+    }
+}
+
+public enum Failure: Error { case invalid, changed, tooLarge }
+public struct Box {
+    private static let magic = Data("KPASS001".utf8)
+    public static let limit = 16 * 1024 * 1024
+    public let salt: Data
+    public let key: SymmetricKey
+    public init(salt: Data, key: SymmetricKey) {
+        self.salt = salt
+        self.key = key
+    }
+    public static func getSalt(_ data: Data) throws -> Data {
+        guard data.count >= 52, data.count <= limit, data.starts(with: magic) else { throw Failure.invalid }
+        return Data(data.dropFirst(8).prefix(16))
+    }
+    public static func derive(_ password: String, salt: Data? = nil) throws -> Box {
+        var bytes = [UInt8](repeating: 0, count: 16)
+        guard SecRandomCopyBytes(kSecRandomDefault, 16, &bytes) == errSecSuccess else { throw Failure.invalid }
+        let s = salt ?? Data(bytes)
+        guard s.count == 16, !password.isEmpty else { throw Failure.invalid }
+        var raw = [UInt8](repeating: 0, count: 32)
+        defer { raw.withUnsafeMutableBytes { _ = $0.initializeMemory(as: UInt8.self, repeating: 0) } }
+        let status = password.withCString { p in
+            s.withUnsafeBytes { (b: UnsafeRawBufferPointer) in
+                CCKeyDerivationPBKDF(CCPBKDFAlgorithm(kCCPBKDF2), p, password.utf8.count,
+                    b.bindMemory(to: UInt8.self).baseAddress!, 16, CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
+                    600_000, &raw, 32)
+            }
+        }
+        guard status == kCCSuccess else { throw Failure.invalid }
+        return Box(salt: s, key: SymmetricKey(data: raw))
+    }
+    public func seal(_ items: [Item]) throws -> Data {
+        guard salt.count == 16, key.bitCount == 256 else { throw Failure.invalid }
+        let header = Self.magic + salt
+        let plain = try JSONEncoder().encode(items)
+        guard plain.count <= Self.limit - 52 else { throw Failure.tooLarge }
+        guard let encrypted = try AES.GCM.seal(plain, using: key, authenticating: header).combined else { throw Failure.invalid }
+        return header + encrypted
+    }
+    public func open(_ data: Data) throws -> [Item] {
+        guard try Self.getSalt(data) == salt else { throw Failure.invalid }
+        let sealed = try AES.GCM.SealedBox(combined: data.dropFirst(24))
+        let clear = try AES.GCM.open(sealed, using: key, authenticating: Self.magic + salt)
+        let items = try JSONDecoder().decode([Item].self, from: clear)
+        guard Set(items.map(\.id)).count == items.count else { throw Failure.invalid }
+        return items
+    }
+}
+
+public enum Disk {
+    public static func read(_ url: URL) throws -> Data {
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        guard let data = try file.read(upToCount: Box.limit + 1), data.count <= Box.limit else { throw Failure.invalid }
+        _ = try Box.getSalt(data)
+        return data
+    }
+    public static func commit(_ data: Data, to url: URL, replacing previous: Data?) throws {
+        _ = try Box.getSalt(data)
+        if let previous {
+            guard try read(url) == previous else { throw Failure.changed }
+            try data.write(to: url, options: .atomic)
+        } else {
+            try data.write(to: url, options: .withoutOverwriting)
+        }
+    }
+}
