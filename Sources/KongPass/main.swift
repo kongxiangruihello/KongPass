@@ -9,13 +9,21 @@ struct KongPass: App {
         Window("KongPass", id: "vault") {
             Root(store: store)
                 .onOpenURL { url in
-                    guard let action = try? WebAction.consume(url), !store.updating, !store.syncing,
-                          !NSApp.windows.contains(where:{ $0.attachedSheet != nil }) else { return }
+                    guard let action = try? WebAction.consume(url) else { return }
                     store.tick()
+                    guard !store.updating, !store.syncing, !store.busy, store.restore == nil,
+                          store.browserTask == nil, store.exists,
+                          !NSApp.windows.contains(where:{ $0.attachedSheet != nil }) else {
+                        let alert = NSAlert()
+                        alert.messageText = "浏览器请求未受理"
+                        alert.informativeText = "请先完成当前操作并选择已有保险箱，然后重新点击孔钥扩展。"
+                        alert.runModal()
+                        return
+                    }
                     store.browserTask = action
                     NSApp.activate(ignoringOtherApps:true)
                 }
-                .task { updates.automaticCheck(store) }
+                .task { WebAction.removeExpired(); updates.automaticCheck(store) }
                 .frame(minWidth: 900, minHeight: 580)
                 .onDisappear { store.lock() }
         }
@@ -89,8 +97,9 @@ struct Gate: View {
             WelcomePanel(s:s)
             VStack(spacing:15) {
             VaultMenu(s:s)
-            if let action = s.browserTask, action.expires > Date() {
+            if let action = s.browserTask, action.valid() {
                 Text("解锁后核对浏览器请求 · " + action.site.origin).font(.callout).foregroundStyle(.teal)
+                Button("取消浏览器请求") { s.browserTask = nil }.buttonStyle(.link)
             }
             Text(s.restore?.lastPathComponent ?? (creating ? "创建本地保险箱" : "解锁保险箱")).font(.headline).lineLimit(2)
             SecureField(s.restore == nil ? "主密码" : "备份对应的主密码", text: $pass)
@@ -116,10 +125,10 @@ struct Gate: View {
                 if s.restore != nil { s.restore = nil; return }
                 let p = NSOpenPanel()
                 let token = s.generation
-                if p.runModal() == .OK, s.generation == token { s.restore = p.url }
+                if p.runModal() == .OK, s.generation == token { s.browserTask = nil; s.restore = p.url }
             }.buttonStyle(.link)
             if s.busy { ProgressView().controlSize(.small) }
-            Text("1.2.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("1.2.1 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:310).padding(30)
                 .background(.regularMaterial,in:RoundedRectangle(cornerRadius:24))
                 .shadow(color:.black.opacity(0.06),radius:18,y:9)

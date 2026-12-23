@@ -20,7 +20,7 @@ jobs:
           path: dist/*
   publish:
     needs: verify
-    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 1.2.0]')
+    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 1.2.1]')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -30,6 +30,6 @@ jobs:
           name: KongPass
       - run: |
           sha256sum -c SHA256SUMS
-          gh release create v1.2.0 KongPass-1.2.0.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 1.2.0 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。新版 Chrome 和 Edge 弹窗、关联网站及注册、改密和验证码操作。请在设置重新配置并在浏览器重新加载扩展，两台 Mac 同步前均升级。手动同步仍默认关闭。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
+          gh release create v1.2.1 KongPass-1.2.1.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 1.2.1 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。切换标签页后取消待填操作，多保险箱和多账户须手动选择，增加请求倒计时和过期清理。请重新配置并重新加载 Chrome、Edge 扩展。手动同步仍默认关闭。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
         env:
           GH_TOKEN: ${{ github.token }}

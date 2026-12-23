@@ -38,10 +38,29 @@ func readSite() throws -> (Site,String) {
     return (site,"fill")
 }
 
+@MainActor final class ChoiceGate: NSObject {
+    let button: NSButton
+    init(_ menu: NSPopUpButton, _ button: NSButton) {
+        self.button = button
+        super.init()
+        menu.selectItem(at:0)
+        button.isEnabled = false
+        menu.target = self
+        menu.action = #selector(changed(_:))
+    }
+    @objc func changed(_ sender: NSPopUpButton) { button.isEnabled = sender.indexOfSelectedItem > 0 }
+}
+
 @MainActor func request(_ site: Site) throws -> [String:String] {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     app.activate(ignoringOtherApps:true)
+    let start = ContinuousClock.now
+    let deadline = Timer(timeInterval:60,repeats:false) { _ in
+        DispatchQueue.main.async { NSApp.abortModal() }
+    }
+    RunLoop.main.add(deadline,forMode:.modalPanel)
+    defer { deadline.invalidate() }
     let slots = VaultSlot.list().filter { $0.exists }
     guard var slot = slots.first else { throw Failure.invalid }
     if slots.count > 1 {
@@ -49,13 +68,17 @@ func readSite() throws -> (Site,String) {
         picker.messageText = "选择要用于填写的保险箱"
         picker.informativeText = site.origin
         let choices = NSPopUpButton(frame:NSRect(x:0,y:0,width:340,height:30),pullsDown:false)
+        choices.addItem(withTitle:"请选择保险箱")
         for (n,v) in slots.enumerated() { choices.addItem(withTitle:"\(n+1). \(v.name)") }
         picker.accessoryView = choices
         picker.addButton(withTitle:"继续")
         picker.addButton(withTitle:"取消")
-        guard picker.runModal() == .alertFirstButtonReturn, slots.indices.contains(choices.indexOfSelectedItem) else { throw Failure.invalid }
-        slot = slots[choices.indexOfSelectedItem]
+        let gate = ChoiceGate(choices,picker.buttons[0])
+        defer { withExtendedLifetime(gate) {} }
+        guard picker.runModal() == .alertFirstButtonReturn, slots.indices.contains(choices.indexOfSelectedItem - 1) else { throw Failure.invalid }
+        slot = slots[choices.indexOfSelectedItem - 1]
     }
+    guard start.duration(to:.now) < .seconds(60) else { throw Failure.invalid }
     let path = slot.file
     let bytes = try Disk.read(path)
     let salt = try Box.getSalt(bytes)
@@ -76,8 +99,10 @@ func readSite() throws -> (Site,String) {
     default: throw Failure.invalid
     }
     input.stringValue = ""
+    guard start.duration(to:.now) < .seconds(60) else { throw Failure.invalid }
     let matches = try key.open(bytes).filter { site.accepts($0) && !$0.password.isEmpty }
         .sorted { $0.star != $1.star ? $0.star : $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    guard start.duration(to:.now) < .seconds(60) else { throw Failure.invalid }
     let prompt = NSAlert()
     prompt.messageText = slot.name + " · " + site.origin
     if matches.isEmpty {
@@ -85,30 +110,24 @@ func readSite() throws -> (Site,String) {
         prompt.runModal()
         return ["status":"empty"]
     }
-    let choose = NSComboBox(frame:NSRect(x:0,y:0,width:370,height:30))
-    choose.completes = true
-    choose.numberOfVisibleItems = 8
+    let choose = NSPopUpButton(frame:NSRect(x:0,y:0,width:370,height:30),pullsDown:false)
+    let offset = matches.count > 1 ? 1 : 0
+    if offset == 1 { choose.addItem(withTitle:"请选择要填写的账户") }
     for (index,i) in matches.enumerated() {
-        choose.addItem(withObjectValue:"\(index+1). \(i.name)  ·  \(i.login)")
+        choose.addItem(withTitle:"\(index+1). \(i.name)  ·  \(i.login)")
     }
     choose.selectItem(at:0)
-    choose.stringValue = choose.itemObjectValue(at:0) as? String ?? ""
     prompt.informativeText = "匹配到 \(matches.count) 个账户，收藏优先。仅将所选用户名和密码交给该页面，不会自动提交。"
     prompt.accessoryView = choose
     prompt.window.initialFirstResponder = choose
     prompt.addButton(withTitle:"填写")
     prompt.addButton(withTitle:"取消")
-    let start = ContinuousClock.now
-    let deadline = Timer(timeInterval:60,repeats:false) { _ in
-        DispatchQueue.main.async { NSApp.abortModal() }
-    }
-    RunLoop.main.add(deadline,forMode:.modalPanel)
-    defer { deadline.invalidate() }
+    let gate = offset == 1 ? ChoiceGate(choose,prompt.buttons[0]) : nil
+    defer { withExtendedLifetime(gate) {} }
     guard prompt.runModal() == .alertFirstButtonReturn,
           start.duration(to:.now) < .seconds(60), authorized(),
-          try Disk.read(path) == bytes, matches.indices.contains(choose.indexOfSelectedItem),
-          choose.stringValue == (choose.objectValueOfSelectedItem as? String) else { throw Failure.invalid }
-    let selection = matches[choose.indexOfSelectedItem]
+          try Disk.read(path) == bytes, matches.indices.contains(choose.indexOfSelectedItem - offset) else { throw Failure.invalid }
+    let selection = matches[choose.indexOfSelectedItem - offset]
     return ["status":"ok","origin":site.origin,"login":selection.login,"password":selection.password]
 }
 

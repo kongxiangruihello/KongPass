@@ -42,4 +42,31 @@ final class WebActionTests: XCTestCase {
         XCTAssertNil(WebAction(origin:"https://example.org",action:"fill"))
         XCTAssertThrowsError(try WebAction.consume(XCTUnwrap(URL(string:"kongpass://browser/no-id")),in:root))
     }
+    func testExpiryBoundary() throws {
+        let request = try XCTUnwrap(WebAction(origin:"https://example.org",action:"otp"))
+        XCTAssertTrue(request.valid(at:request.expires.addingTimeInterval(-1)))
+        XCTAssertFalse(request.valid(at:request.expires))
+        XCTAssertFalse(request.valid(at:request.expires.addingTimeInterval(5)))
+        XCTAssertFalse(request.valid(at:request.expires.addingTimeInterval(-125)))
+    }
+    func testCleanupIsScoped() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at:root) }
+        let task = try XCTUnwrap(WebAction(origin:"https://example.org",action:"update"))
+        let link = try task.stage(in:root)
+        let file = root.appendingPathComponent("Web-" + link.lastPathComponent + ".json")
+        let unknown = root.appendingPathComponent("Web-" + UUID().uuidString + ".json")
+        try Data("unrelated".utf8).write(to:unknown)
+        let other = root.appendingPathComponent("Web-not-a-request.json")
+        try fm.copyItem(at:file,to:other)
+        let symlink = root.appendingPathComponent("Web-" + UUID().uuidString + ".json")
+        try fm.createSymbolicLink(at:symlink,withDestinationURL:other)
+        WebAction.removeExpired(in:root)
+        XCTAssertTrue(fm.fileExists(atPath:file.path))
+        WebAction.removeExpired(in:root,now:Date().addingTimeInterval(120))
+        XCTAssertFalse(fm.fileExists(atPath:file.path))
+        XCTAssertThrowsError(try WebAction.consume(link,in:root))
+        for url in [unknown,other,symlink] { XCTAssertTrue(fm.fileExists(atPath:url.path)) }
+    }
 }

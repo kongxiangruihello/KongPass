@@ -1,5 +1,7 @@
 // Runs in the top document's isolated world only. Never submit a form.
 function fillPage(origin, token, account) {
+  const previous = globalThis.kpPending;
+  if (previous) previous.cancel();
   if (window !== top || location.protocol !== 'https:' || location.origin !== origin ||
       document.visibilityState !== 'visible') return 'page';
   function visible(el) {
@@ -28,12 +30,20 @@ function fillPage(origin, token, account) {
   const user = explicit[0] || names[0];
   if (pass.value) return 'occupied';
   if (!account) {
-    globalThis.kpPending = {token,pass,user,form,href:location.href,started:performance.now()};
+    const watch = new AbortController();
+    const cancel = () => {
+      if (globalThis.kpPending?.cancel === cancel) delete globalThis.kpPending;
+      watch.abort();
+      clearTimeout(timer);
+    };
+    const timer = setTimeout(cancel,60000);
+    const options = {signal:watch.signal};
+    document.addEventListener('visibilitychange',cancel,options);
+    for(const event of ['pagehide','hashchange','popstate']) window.addEventListener(event,cancel,options);
+    globalThis.kpPending = {token,pass,user,form,href:location.href,started:performance.now(),cancel};
     return 'ready';
   }
-  const previous = globalThis.kpPending;
-  delete globalThis.kpPending;
-  if (!previous || previous.href !== location.href || performance.now()-previous.started > 60000 || token !== previous.token || pass !== previous.pass || user !== previous.user ||
+  if (!previous || previous.href !== location.href || performance.now()-previous.started >= 60000 || token !== previous.token || pass !== previous.pass || user !== previous.user ||
       form !== previous.form || account.origin !== origin || !account.password) return 'page';
   if (user && user.value && user.value !== account.login) return 'mismatch';
   const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
@@ -53,15 +63,19 @@ const messages = {
   host:'请在 KongPass 设置中配置浏览器连接，或重新加载扩展', ok:'已填写，请核对后自行登录'
 };
 async function show(tabId, result) {
-  const ok = result === 'ok' || result === 'opened';
-  await chrome.action.setBadgeBackgroundColor({tabId,color:ok?'#087969':'#A74424'});
-  await chrome.action.setBadgeText({tabId,text:ok?'✓':'!'});
+  const ok = result === 'ok';
+  await chrome.action.setBadgeBackgroundColor({tabId,color:ok?'#087969':result==='opened'?'#346499':'#A74424'});
+  await chrome.action.setBadgeText({tabId,text:ok?'✓':result==='opened'?'→':'!'});
   await chrome.action.setTitle({tabId,title:messages[result] || messages.host});
 }
 const running = new Set();
 async function perform({action,tabId,href,doc}) {
   if (running.has(tabId)) return 'locked';
   running.add(tabId);
+  const current = async () => {
+    const latest = await chrome.tabs.get(tabId);
+    return latest.active && latest.url===href && !latest.pendingUrl;
+  };
   try {
     const tab = await chrome.tabs.get(tabId);
     const url = new URL(tab.url);
@@ -70,12 +84,13 @@ async function perform({action,tabId,href,doc}) {
     const target={tabId,documentIds:[doc]};
     if (action!=='fill') {
       const [check]=await chrome.scripting.executeScript({target,func:()=>document.visibilityState==='visible' && window===top});
-      if(!check?.result) return 'page';
+      if(!check?.result || check.documentId!==doc || !(await current())) return 'page';
       const result=await chrome.runtime.sendNativeMessage('com.kongoffice.kongpass',{action,target:origin});
       return result?.status==='opened'?'opened':'host';
     }
     const [pre] = await chrome.scripting.executeScript({target,func:fillPage,args:[origin,token,null]});
-    if (pre?.result !== 'ready' || pre.documentId!==doc) return pre?.result || 'page';
+    if (pre?.result !== 'ready') return pre?.result || 'page';
+    if (pre.documentId!==doc || !(await current())) return 'page';
     await chrome.action.setBadgeText({tabId,text:'…'});
     const reply = await chrome.runtime.sendNativeMessage('com.kongoffice.kongpass',{origin});
     if (reply?.status !== 'ok') return reply?.status || 'host';

@@ -5,20 +5,42 @@ public struct WebAction: Identifiable {
     public let id = UUID()
     public let site: Site
     public let kind: TaskKind
-    public let expires = Date().addingTimeInterval(120)
+    public let expires: Date
+    public func valid(at date: Date = Date()) -> Bool {
+        let remaining = expires.timeIntervalSince(date)
+        return remaining > 0 && remaining <= 120
+    }
     public init?(origin:String, action:String) {
         guard let target = Site(origin), target.origin == origin, let task = TaskKind(rawValue:action) else { return nil }
+        expires = Date().addingTimeInterval(120)
         site = target
         kind = task
     }
     // Only the short-lived request ID travels in the URL. No login data in either channel.
     public func stage(in folder: URL = VaultSlot.root) throws -> URL {
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        Self.removeExpired(in:folder)
         let link = URL(string:"kongpass://browser/" + id.uuidString)!
         let file = folder.appendingPathComponent("Web-" + id.uuidString + ".json")
         let bytes = try JSONEncoder().encode(["origin":site.origin,"action":kind.rawValue])
         try Disk.checkedCopy(bytes,to:file)
         return link
+    }
+    public static func removeExpired(in folder: URL = VaultSlot.root, now: Date = Date()) {
+        let fm = FileManager.default
+        guard let names = try? fm.contentsOfDirectory(atPath:folder.path) else { return }
+        for name in names where name.hasPrefix("Web-") && name.hasSuffix(".json") {
+            guard let id = UUID(uuidString:String(name.dropFirst(4).dropLast(5))),
+                  name == "Web-" + id.uuidString + ".json" else { continue }
+            let file = folder.appendingPathComponent(name)
+            guard let attrs = try? file.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.creationDateKey]),
+                  attrs.isRegularFile == true, attrs.isSymbolicLink != true, let created = attrs.creationDate,
+                  now.timeIntervalSince(created) > 60,
+                  let data = try? Attachment.boundedRead(file,limit:4096),
+                  let fields = try? JSONDecoder().decode([String:String].self,from:data),
+                  fields.count == 2, WebAction(origin:fields["origin"] ?? "",action:fields["action"] ?? "") != nil else { continue }
+            try? fm.removeItem(at:file)
+        }
     }
     public static func consume(_ url: URL, in folder: URL = VaultSlot.root) throws -> WebAction {
         guard let key = UUID(uuidString:url.lastPathComponent),

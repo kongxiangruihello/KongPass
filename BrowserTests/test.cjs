@@ -18,10 +18,11 @@ class Input {
 const user = new Input('email',0), pass = new Input('password',100), fields=[user,pass];
 const buttons = [];
 let now = 0;
-const document = {baseURI:url.href,visibilityState:'visible',querySelectorAll:q=>q === 'input' ? fields : buttons,
+const events=new EventTarget();
+const document = {addEventListener:events.addEventListener.bind(events),baseURI:url.href,visibilityState:'visible',querySelectorAll:q=>q === 'input' ? fields : buttons,
   elementFromPoint:x=>fields.find(i=>i.x+25===x)};
-const win = {};
-const env = {performance:{now:()=>now},window:win,top:win,document,location:url,URL,HTMLInputElement:Input,Event,
+const win = new EventTarget();
+const env = {AbortController,setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),clearTimeout,performance:{now:()=>now},window:win,top:win,document,location:url,URL,HTMLInputElement:Input,Event,
     innerWidth:1000,innerHeight:800,getComputedStyle:()=>({visibility:'visible',opacity:'1'}),
     chrome:{runtime:{onMessage:{addListener(){}}}}};
 vm.runInNewContext(fs.readFileSync('Browser/worker.js','utf8'),env);
@@ -48,9 +49,21 @@ fields.pop();
 user.autocomplete='';
 pass.v='';
 assert.equal(run(null),'ready');
-now = 60001;
+now = 60000;
 assert.equal(run(reply),'page');
 assert.equal(pass.v,'');
+assert.equal(run(null),'ready');
+document.visibilityState='hidden';
+events.dispatchEvent(new Event('visibilitychange'));
+document.visibilityState='visible';
+assert.equal(run(reply),'page');
+assert.equal(pass.v,'');
+for (const type of ['pagehide','hashchange','popstate']) {
+  assert.equal(run(null),'ready');
+  win.dispatchEvent(new Event(type));
+  assert.equal(run(reply),'page');
+  assert.equal(pass.v,'');
+}
 assert.equal(run(null),'ready');
 url.hash = 'different';
 assert.equal(run(reply),'page');
@@ -103,3 +116,33 @@ assert.equal(env.detectPage(),'otp');
 document.visibilityState='hidden';
 assert.equal(env.detectPage(),'blocked');
 console.log('Popup form classification OK');
+
+async function checkDispatch() {
+  const tab = {id:2,active:true,url:url.href};
+  const message = {action:'otp',tabId:tab.id,href:url.href,doc:'doc'};
+  const received = [];
+  env.crypto=crypto;
+  env.chrome.tabs={get:async()=>tab};
+  env.chrome.runtime.sendNativeMessage=async(host,data)=>{
+    received.push(data);
+    return {status:'opened'};
+  };
+  env.chrome.scripting={executeScript:async()=>{ tab.active=false;return [{documentId:'doc',result:true}] }};
+  assert.equal(await env.perform(message),'page');
+  assert.equal(received.length,0);
+  tab.active=true;
+  env.chrome.scripting.executeScript=async()=>[{documentId:'different',result:true}];
+  assert.equal(await env.perform(message),'page');
+  assert.equal(received.length,0);
+  env.chrome.scripting.executeScript=async()=>[{documentId:'doc',result:true}];
+  assert.equal(await env.perform(message),'opened');
+  assert.equal(JSON.stringify(received),JSON.stringify([{action:'otp',target:url.origin}]));
+  let badge;
+  env.chrome.action={setBadgeText:async obj=>{badge=obj.text},setBadgeBackgroundColor:async()=>{},setTitle:async()=>{}};
+  for(const [result,expected] of [['ok','✓'],['opened','→'],['page','!']]){
+    await env.show(tab.id,result);
+    assert.equal(badge,expected);
+  }
+  console.log('Tab cancellation, handoff and badge checks OK');
+}
+checkDispatch().catch(err=>{console.error(err);process.exitCode=1;});

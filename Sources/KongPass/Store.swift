@@ -83,6 +83,11 @@ import VaultCore
         last = ProcessInfo.processInfo.systemUptime
     }
     func tick() {
+        if let task = browserTask, !task.valid() {
+            browserTask = nil
+            if box == nil { gateNotice = "浏览器请求已过期，请重新点击扩展。" }
+            else { message("浏览器请求已过期，请重新点击扩展。") }
+        }
         if box != nil && Privacy.expired(last:last,now:ProcessInfo.processInfo.systemUptime,minutes:idleMinutes) { lock() }
     }
     func lock() {
@@ -108,10 +113,10 @@ import VaultCore
         if let clip, NSPasteboard.general.changeCount == clip { NSPasteboard.general.clearContents() }
         clip = nil
     }
-    func copy(_ value: String) {
+    func copy(_ value: String, validFor: Int? = nil) {
         tick()
         guard box != nil, !value.isEmpty else { return }
-        let lifetime = clearSeconds
+        let lifetime = min(clearSeconds,max(1,validFor ?? clearSeconds))
         let p = NSPasteboard.general
         p.prepareForNewContents(with: [.currentHostOnly])
         let entry = NSPasteboardItem()

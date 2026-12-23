@@ -43,6 +43,9 @@ async function start() {
       const msg=await chrome.runtime.sendMessage({action:btn.id,tabId:tab.id,href:tab.url,doc:scan.documentId});
       get('tip').textContent=msg || '请重新点击扩展图标。';
     } catch { get('tip').textContent='请重新配置并加载扩展。'; }
+    finally {
+      for (const b of actions.querySelectorAll('button')) b.disabled=b.id==='fill' && mode!=='fill';
+    }
   };
 }
 start().catch(()=>{
