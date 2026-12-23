@@ -4,6 +4,8 @@ import VaultCore
 struct Overview: View {
     let name: String
     let catalog: Catalog
+    let generate: () -> Void
+    @Environment(\.colorScheme) private var scheme
     let filter: (String) -> Void
     let create: () -> Void
     let migrate: () -> Void
@@ -15,23 +17,18 @@ struct Overview: View {
                 Text(String(count)).font(.system(size:28,weight:.semibold,design:.rounded)).monospacedDigit()
                 Text(title).font(.callout).foregroundStyle(.secondary)
             }.frame(maxWidth:.infinity,alignment:.leading).padding(14)
-             .background(tint.opacity(0.085),in:RoundedRectangle(cornerRadius:14))
+             .background(tint.opacity(scheme == .dark ? 0.18 : 0.085),in:RoundedRectangle(cornerRadius:14))
         }.buttonStyle(.plain)
     }
     var body: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:22) {
-                HStack(spacing:14) {
-                    VStack(alignment:.leading,spacing:8) {
-                        Text("孔钥    /    K O N G P A S S").font(.caption.weight(.semibold)).opacity(0.85)
-                        Text(verbatim:name).font(.system(size:28,weight:.semibold,design:.serif)).lineLimit(2)
-                        Text("本机加密存储    ·    ⌘ L 锁定").font(.callout)
-                    }
-                    Spacer()
-                    Image(systemName:"lock.shield").font(.system(size:54,weight:.light)).opacity(0.85)
-                }.foregroundStyle(.white).padding(20).background(
-                    LinearGradient(colors:[Color(red:0.06,green:0.16,blue:0.24),Color(red:0.02,green:0.42,blue:0.43)],startPoint:.topLeading,endPoint:.bottomTrailing),
-                    in:RoundedRectangle(cornerRadius:18))
+                VaultCover(name:name)
+                HStack(spacing:10) {
+                    Button("新建账户",systemImage:"plus",action:create).buttonStyle(.borderedProminent)
+                    Button("生成密码",systemImage:"key",action:generate)
+                    Button("导入 CSV…",action:migrate)
+                }.controlSize(.regular)
                 if !catalog.duplicates.isEmpty {
                     Button { filter("duplicates") } label: {
                         HStack {
@@ -76,12 +73,8 @@ struct Overview: View {
                     }
                     ProgressView(value:Double(catalog.fileBytes),total:Double(Attachment.combinedLimit))
                 }
-                HStack {
-                    Button("新建账户",systemImage:"plus",action:create).buttonStyle(.borderedProminent)
-                    Button("导入 CSV…",action:migrate)
-                }
                 Text("本机检查只覆盖密码长度、重复模式及网址格式。").font(.caption).foregroundStyle(.secondary)
-            }.padding(28)
+            }.padding(20)
         }
     }
 }
@@ -89,6 +82,7 @@ struct Overview: View {
 struct SearchHeader: View {
     @Binding var text: String
     @Binding var favorites: Bool
+    @Binding var cards: Bool
     let count: Int
     @FocusState private var focused: Bool
     var body: some View {
@@ -103,15 +97,19 @@ struct SearchHeader: View {
                 }
             }.padding(9).background(Color.secondary.opacity(0.10),in:RoundedRectangle(cornerRadius:10))
             HStack {
-                Text("\(count) 个项目").foregroundStyle(.secondary).monospacedDigit()
+                Button("列表",systemImage:"list.bullet") { cards = false }
+                    .keyboardShortcut("1").help("列表 ⌘1").foregroundStyle(cards ? Color.secondary : Color.teal)
+                Button("卡片",systemImage:"square.grid.2x2") { cards = true }
+                    .keyboardShortcut("2").help("卡片 ⌘2").foregroundStyle(cards ? Color.teal : Color.secondary)
+                Text("\(count) 项").foregroundStyle(.secondary).monospacedDigit()
                 Spacer()
                 Menu(favorites ? "收藏优先" : "名称排序") {
                     Picker("排序",selection:$favorites) {
                         Text("名称排序").tag(false)
                         Text("收藏优先").tag(true)
                     }
-                }.menuStyle(.borderlessButton).fixedSize()
-            }.font(.callout)
+                }.labelStyle(.titleOnly).menuStyle(.borderlessButton).fixedSize()
+            }.font(.callout).labelStyle(.iconOnly).buttonStyle(.plain)
         }.padding(12)
     }
 }

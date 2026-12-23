@@ -20,7 +20,7 @@ jobs:
           path: dist/*
   publish:
     needs: verify
-    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 1.0.1]')
+    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 1.1.0]')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -30,6 +30,6 @@ jobs:
           name: KongPass
       - run: |
           sha256sum -c SHA256SUMS
-          gh release create v1.0.1 KongPass-1.0.1.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 1.0.1 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。从加密备份、旧历史及回收站中选择项目找回，支持改密前的备份。整库恢复时检查验证后的文件变更。手动同步仍默认关闭。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
+          gh release create v1.1.0 KongPass-1.1.0.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 1.1.0 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。新增卡片视图、独立密码生成器、实时强度估计、右键菜单和快捷键，调整概览页和深色模式。手动同步仍默认关闭。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
         env:
           GH_TOKEN: ${{ github.token }}

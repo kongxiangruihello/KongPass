@@ -133,7 +133,7 @@ struct Editor: View {
     @State var item: Item
     let categories: [String]
     let save: (Item) -> Void
-    @State private var length = 24
+    @State private var generator = false
     @State private var tags = ""
     var kind: Kind { item.info.type }
     var body: some View {
@@ -150,11 +150,8 @@ struct Editor: View {
                     if kind == .login {
                         TextField("用户名",text:$item.login)
                         SecureField("密码",text:$item.password)
-                        HStack {
-                            Stepper("长度  \(length)",value:$length,in:12...64)
-                            Spacer()
-                            Button("生成随机密码") { item.password = Item.generate(length) }
-                        }
+                        StrengthMeter(password:item.password,login:item.login)
+                        Button("密码生成器…",systemImage:"key.fill") { generator = true }
                     }
                     if kind == .login || kind == .license { TextField("网站",text:$item.site) }
                     if kind == .login && Site(item.site,saved:true) != nil { IconPicker(item:$item) }
@@ -225,6 +222,7 @@ struct Editor: View {
                 }.keyboardShortcut(.defaultAction).disabled(item.missing != nil)
             }.padding()
         }.frame(width:540,height:590)
+        .sheet(isPresented:$generator) { Generator(s:s,use:{ item.password = $0 }) }
         .onAppear { tags = item.info.tags.joined(separator:"，") }
     }
 }

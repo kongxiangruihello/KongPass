@@ -22,6 +22,7 @@ import VaultCore
             return true
         } catch { self.error = "合并失败，请检查验证码密钥和磁盘空间。"; return false }
     }
+    @Published var generatorOpen = false
     @Published var requested: UUID?
     @Published var shortcutReady = false
     @Published private(set) var catalog = Catalog([])
@@ -89,6 +90,7 @@ import VaultCore
         box = nil
         snapshot = nil
         recent = RecentAccounts()
+        generatorOpen = false
         requested = nil
         catalog = Catalog([])
         biometric = false

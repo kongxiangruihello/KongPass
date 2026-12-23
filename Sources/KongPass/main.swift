@@ -109,7 +109,7 @@ struct Gate: View {
                 if p.runModal() == .OK, s.generation == token { s.restore = p.url }
             }.buttonStyle(.link)
             if s.busy { ProgressView().controlSize(.small) }
-            Text("1.0.1 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("1.1.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:310).padding(30)
                 .background(.regularMaterial,in:RoundedRectangle(cornerRadius:24))
                 .shadow(color:.black.opacity(0.06),radius:18,y:9)
@@ -146,6 +146,7 @@ struct LibraryView: View {
     @State private var syncSheet = false
     @State private var draft: Item?
     @State private var deleting: Item?
+    @AppStorage("cardsMode") private var cards = false
     @AppStorage("favoritesFirst") private var favoritesFirst = false
     @AppStorage("idleMinutes") private var minutes = 5
     var categories: [String] { s.catalog.categories }
@@ -207,28 +208,18 @@ struct LibraryView: View {
                     SettingsLink { Label("偏好设置", systemImage:"gearshape") }
                     Text("闲置 \(Privacy.timeout(minutes)) 分钟自动锁定").font(.caption).foregroundStyle(.secondary)
                 }.buttonStyle(.plain).padding()
-            }.navigationSplitViewColumnWidth(min: 180, ideal: 204)
+            }.navigationSplitViewColumnWidth(min: 174, ideal: 204, max: 340)
         } content: {
             VStack(spacing:0) {
-            SearchHeader(text:$query,favorites:$favoritesFirst,count:rows.count)
+            SearchHeader(text:$query,favorites:$favoritesFirst,cards:$cards,count:rows.count)
             Divider()
-            List(rows,selection:$selected) { item in
-                HStack {
-                    SiteBadge(item:item,side:36)
-                    VStack(alignment:.leading,spacing:4) {
-                        Text(item.name).font(.headline)
-                        Text(item.login.isEmpty ? item.info.type.title + " · " + item.category : item.login).font(.callout).foregroundStyle(.secondary)
-                    }.lineLimit(1)
-                    Spacer()
-                    if s.catalog.duplicates.contains(item.id) { Image(systemName:"square.on.square").foregroundStyle(.indigo).help("疑似重复账户") }
-                    if s.audit.flagged.contains(item.id) { Image(systemName:"exclamationmark.triangle").foregroundStyle(.orange).help("请查看安全提示") }
-                    if item.star { Image(systemName:"star.fill").foregroundStyle(.orange) }
-                }.padding(.vertical,5).tag(item.id)
+            ItemBrowser(s:s,rows:rows,selection:$selected,cards:cards,edit:{ draft = $0 },favorite:{ item in
+                var changed = item
+                changed.star.toggle()
+                _ = update(changed)
+            },remove:{ deleting = $0 })
             }
-            .overlay { if rows.isEmpty { ContentUnavailableView("没有匹配的项目",systemImage:"magnifyingglass") } }
-            }
-
-            .navigationSplitViewColumnWidth(min: 230, ideal: 290)
+            .navigationSplitViewColumnWidth(min:240,ideal:cards ? 396 : 302,max:820)
         } detail: {
             if let i = rows.first(where: { $0.id == selected }) {
                 Detail(s:s, item:i, edit:{ draft = i }, favorite:{
@@ -237,12 +228,14 @@ struct LibraryView: View {
                     _ = update(changed)
                 }, delete:{ deleting = i }).id(i.id)
             } else {
-                Overview(name:s.slot.name,catalog:s.catalog,filter:{ key in
+                Overview(name:s.slot.name,catalog:s.catalog,generate:{ s.generatorOpen = true },filter:{ key in
                     filter = key; query = ""; selected = nil
                 },create:{ create(.login) },migrate:{ importing = true })
             }
         }
         .toolbar {
+            Button("密码生成器",systemImage:"key.fill") { s.generatorOpen = true }
+                .keyboardShortcut("g",modifiers:[.command,.shift]).help("密码生成器 ⇧⌘G")
             Menu {
                 ForEach(Kind.allCases,id: \.self) { kind in
                     Button(kind.title,systemImage:kind.symbol) { create(kind) }
@@ -254,7 +247,7 @@ struct LibraryView: View {
             }
             .keyboardShortcut("n").help("新建当前类型，点箭头选择其他类型")
             Button("保险箱概览",systemImage:"house") { selected = nil; filter = "*"; query = "" }
-                .help("返回保险箱概览")
+                .keyboardShortcut("0").help("返回保险箱概览 ⌘0")
             Button("锁定",systemImage:"lock.fill") { s.lock() }.help("锁定 ⌘L")
         }
         .overlay(alignment:.bottom) {
@@ -266,6 +259,7 @@ struct LibraryView: View {
             }
         }
         .onChange(of:selected) { _,id in if let id { s.visit(id) } }
+        .sheet(isPresented:$s.generatorOpen) { Generator(s:s) }
         .sheet(isPresented:$passwordSheet) { PasswordSheet(s:s) }
         .sheet(isPresented:$moving) {
             CategoryRename(s:s,source:sourceCategory) { name in filter = "c:" + name; query = ""; selected = nil }

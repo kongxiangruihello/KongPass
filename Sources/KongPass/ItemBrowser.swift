@@ -1,0 +1,91 @@
+import SwiftUI
+import VaultCore
+
+struct ItemBrowser: View {
+    @ObservedObject var s: Store
+    let rows: [Item]
+    @Binding var selection: UUID?
+    let cards: Bool
+    let edit: (Item) -> Void
+    let favorite: (Item) -> Void
+    let remove: (Item) -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    private func copy(_ item: Item, password: Bool) {
+        s.tick()
+        guard let current = s.catalog.item(item.id) else { return }
+        s.visit(item.id)
+        s.copy(password ? current.password : current.login)
+    }
+    @ViewBuilder private func actions(_ item: Item) -> some View {
+        Button("查看详情",systemImage:"sidebar.right") { selection = item.id }
+        Button("编辑…",systemImage:"pencil") { edit(item) }
+        Button(item.star ? "取消收藏" : "收藏",systemImage:item.star ? "star.slash" : "star") { favorite(item) }
+        if !item.login.isEmpty || !item.password.isEmpty {
+            Divider()
+            if !item.login.isEmpty { Button("复制用户名") { copy(item,password:false) } }
+            if !item.password.isEmpty { Button("复制密码") { copy(item,password:true) } }
+        }
+        Divider()
+        Button("移入回收站…",role:.destructive) { remove(item) }
+    }
+    @ViewBuilder private func flags(_ item: Item) -> some View {
+        if s.catalog.duplicates.contains(item.id) { Image(systemName:"square.on.square").foregroundStyle(.indigo).help("疑似重复账户") }
+        if s.audit.flagged.contains(item.id) { Image(systemName:"exclamationmark.triangle").foregroundStyle(.orange).help("请查看安全提示") }
+        if item.star { Image(systemName:"star.fill").foregroundStyle(.orange).help("收藏") }
+    }
+    private func title(_ item: Item) -> some View {
+        VStack(alignment:.leading,spacing:4) {
+            Text(verbatim:item.name).font(.headline)
+            Text(verbatim:item.login.isEmpty ? item.info.type.title + " · " + item.category : item.login)
+                .font(.callout).foregroundStyle(.secondary)
+        }.lineLimit(1)
+    }
+    private func card(_ item: Item) -> some View {
+        let active = selection == item.id
+        let shape = RoundedRectangle(cornerRadius:15,style:.continuous)
+        let tint = item.info.type.tint
+        return Button { selection = item.id } label: {
+            VStack(alignment:.leading,spacing:12) {
+                HStack { SiteBadge(item:item,side:36); Spacer(); flags(item) }.font(.caption)
+                title(item)
+                Divider()
+                HStack(spacing:5) {
+                    Image(systemName:"folder")
+                    Text(verbatim:item.category).lineLimit(1)
+                    Spacer()
+                    if !(item.info.files ?? []).isEmpty { Image(systemName:"paperclip") }
+                }.font(.caption).foregroundStyle(.secondary)
+            }.padding(13).frame(maxWidth:.infinity,alignment:.leading)
+            .background(active ? tint.opacity(scheme == .dark ? 0.24 : 0.12) : Color(nsColor:.controlBackgroundColor),in:shape)
+            .overlay(shape.strokeBorder(active ? tint : Color.secondary.opacity(scheme == .dark ? 0.35 : 0.19),lineWidth:active ? 2 : 1))
+            .contentShape(shape)
+        }.buttonStyle(.plain).contextMenu { actions(item) }
+    }
+    var body: some View {
+        Group {
+            if rows.isEmpty {
+                ContentUnavailableView("没有匹配的项目",systemImage:"magnifyingglass")
+            } else if cards {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVGrid(columns:[GridItem(.adaptive(minimum:162),spacing:12)],spacing:12) {
+                            ForEach(rows) { item in card(item).id(item.id) }
+                        }.padding(12)
+                    }.background(Color(nsColor:.windowBackgroundColor))
+                    .onChange(of:selection,initial:true) { _,id in if let id { proxy.scrollTo(id) } }
+                }
+            } else {
+                List(rows,selection:$selection) { item in
+                    HStack {
+                        SiteBadge(item:item,side:36)
+                        title(item)
+                        Spacer()
+                        flags(item)
+                    }.padding(.vertical,5).contentShape(Rectangle()).tag(item.id)
+                    .contextMenu { actions(item) }
+                }
+            }
+        }
+    }
+}

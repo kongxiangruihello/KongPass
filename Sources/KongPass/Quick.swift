@@ -40,6 +40,14 @@ struct Tray: View {
         Button("快速访问    ⇧⌘空格") { NSApp.activate(ignoringOtherApps:true); open(id:"quick") }
         Button(s.box == nil ? "打开并解锁" : "打开保险箱") { NSApp.activate(ignoringOtherApps:true); open(id:"vault") }
         if s.box != nil {
+            Button("密码生成器…") {
+                s.tick()
+                guard s.box != nil else { return }
+                NSApp.activate(ignoringOtherApps:true)
+                open(id:"vault")
+                s.generatorOpen = true
+            }
+            Button("清除已复制的内容") { s.clear() }
             let recent = s.catalog.results("",filter:"recent",limit:5,recent:s.recent.ids)
             let stars = s.catalog.results("",filter:"+",limit:5)
             if !recent.isEmpty { Section("最近使用") { entries(recent) } }
