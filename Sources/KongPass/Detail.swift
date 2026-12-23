@@ -86,6 +86,9 @@ struct Detail: View {
                     if !item.login.isEmpty { ValueRow(store:s,label:"用户名",value:item.login) }
                     if !item.password.isEmpty { ValueRow(store:s,label:"密码",value:item.password,secret:true) }
                     if !item.site.isEmpty { ValueRow(store:s,label:"网站",value:item.site) }
+                    ForEach(item.info.otherSites ?? [],id:\.self) { site in
+                        ValueRow(store:s,label:"关联网站",value:site)
+                    }
                     if kind == .memo { ValueRow(store:s,label:"笔记正文",value:item.note,secret:true) }
                     ForEach(item.info.fields) { f in
                         if !f.value.isEmpty { ValueRow(store:s,label:f.label,value:f.value,secret:f.secret) }
@@ -135,6 +138,7 @@ struct Editor: View {
     let save: (Item) -> Void
     @State private var generator = false
     @State private var tags = ""
+    @State private var aliases = ""
     var kind: Kind { item.info.type }
     var body: some View {
         VStack(spacing:0) {
@@ -154,6 +158,14 @@ struct Editor: View {
                         Button("密码生成器…",systemImage:"key.fill") { generator = true }
                     }
                     if kind == .login || kind == .license { TextField("网站",text:$item.site) }
+                    if kind == .login {
+                        TextField("关联网站",text:$aliases,prompt:Text("可选，每行一个 HTTPS 网站"),axis:.vertical).lineLimit(1...5)
+                        if !aliases.isEmpty {
+                            if let sites = try? Site.additional(aliases,primary:item.site) {
+                                Text("下列网站也可填写此密码，适用于该来源的所有路径。请仅添加可信网站。\n" + sites.joined(separator:"\n")).font(.caption).foregroundStyle(.orange)
+                            } else { Text("请检查主网站及关联网址，最多 12 个 HTTPS 来源。").foregroundStyle(.red) }
+                        }
+                    }
                     if kind == .login && Site(item.site,saved:true) != nil { IconPicker(item:$item) }
                     if kind == .memo {
                         TextField("笔记正文",text:$item.note,axis:.vertical).lineLimit(6...16).autocorrectionDisabled()
@@ -216,13 +228,17 @@ struct Editor: View {
                     item.name = item.name.trimmingCharacters(in:.whitespacesAndNewlines)
                     item.category = item.category.trimmingCharacters(in:.whitespacesAndNewlines)
                     if item.category.isEmpty { item.category = "个人" }
+                    if kind == .login {
+                        guard let sites = try? Site.additional(aliases,primary:item.site) else { return }
+                        item.info.otherSites = sites.isEmpty ? nil : sites
+                    }
                     item.info.tags = Item.tags(from:tags)
                     s.error = ""
                     save(item)
-                }.keyboardShortcut(.defaultAction).disabled(item.missing != nil)
+                }.keyboardShortcut(.defaultAction).disabled(item.missing != nil || (kind == .login && (try? Site.additional(aliases,primary:item.site)) == nil))
             }.padding()
         }.frame(width:540,height:590)
         .sheet(isPresented:$generator) { Generator(s:s,use:{ item.password = $0 }) }
-        .onAppear { tags = item.info.tags.joined(separator:"，") }
+        .onAppear { tags = item.info.tags.joined(separator:"，"); aliases = (item.info.otherSites ?? []).joined(separator:"\n") }
     }
 }

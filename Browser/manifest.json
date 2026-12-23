@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "KongPass · 孔钥",
   "description": "点击图标，通过本机 KongPass 验证并填写当前 HTTPS 网页的登录表单。",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "minimum_chrome_version": "106",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0uuCLYVHGpaVJvjFWXVM4T9GGKrviD3hcQFXFor3yYcWbji/Qq2amUDm3B2/3t7yrtdIqvx7CEar6xAFoFiijdSU2gOcNGhz8rjphyWgffqNqKVjoahijCCau8j8tnjehi54WzZ817r44z6aJ/6Xyxnv1PcLNBHagLzrgICMsaoKFz7jjbQRBjMV8n7ttIx2Pnw3fP8xaJNlV6FPXZhJZWmwlEOKDfKzO+xE1VBGGx+3JrKmIhk3xeG3XV6C2EpMxNCJJ5sH16+etuYGjp2NjUQI6ieS8dbctV66oGgLqeiN0CnkPtr/cRORafeQV621GgBeilxFyTLwzUnCm+pYPwIDAQAB",
   "permissions": [
@@ -11,7 +11,8 @@
     "nativeMessaging"
   ],
   "action": {
-    "default_title": "用 KongPass 填写登录信息",
+    "default_popup": "popup.html",
+    "default_title": "孔钥 · 登录与账户管理",
     "default_icon": "icon.png"
   },
   "background": {

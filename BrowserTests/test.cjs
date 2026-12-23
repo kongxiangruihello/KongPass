@@ -23,7 +23,7 @@ const document = {baseURI:url.href,visibilityState:'visible',querySelectorAll:q=
 const win = {};
 const env = {performance:{now:()=>now},window:win,top:win,document,location:url,URL,HTMLInputElement:Input,Event,
     innerWidth:1000,innerHeight:800,getComputedStyle:()=>({visibility:'visible',opacity:'1'}),
-    chrome:{action:{onClicked:{addListener(){}}}}};
+    chrome:{runtime:{onMessage:{addListener(){}}}}};
 vm.runInNewContext(fs.readFileSync('Browser/worker.js','utf8'),env);
 const run = reply=>env.fillPage(url.origin,'token',reply);
 const reply = {login:'fixture',password:'test-only',origin:url.origin};
@@ -82,3 +82,24 @@ env.top={};
 assert.equal(run(null),'page');
 assert.equal(pass.v,'');
 console.log('Browser matching and field checks OK');
+
+assert.equal(manifest.action.default_popup,'popup.html');
+const popup=fs.readFileSync('Browser/popup.js','utf8');
+new vm.Script(popup);
+vm.runInNewContext(popup.slice(0,popup.indexOf('const get =')),env);
+env.top=win;
+form.getAttribute=()=>'/sign-in';
+assert.equal(env.detectPage(),'fill');
+pass.autocomplete='new-password';
+assert.equal(env.detectPage(),'register');
+const current=new Input('password',210);
+current.autocomplete='current-password';
+fields.push(current);
+assert.equal(env.detectPage(),'update');
+fields.pop();
+fields.pop();
+user.autocomplete='one-time-code';
+assert.equal(env.detectPage(),'otp');
+document.visibilityState='hidden';
+assert.equal(env.detectPage(),'blocked');
+console.log('Popup form classification OK');

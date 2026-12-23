@@ -22,6 +22,7 @@ public struct Site: Equatable {
         origin = "https://" + host + (port == 443 ? "" : ":\(port)")
     }
     public func accepts(_ item: Item) -> Bool {
-        item.info.type == .login && Site(item.site,saved:true) == self
+        guard item.info.type == .login, let main = Site(item.site,saved:true) else { return false }
+        return main == self || (item.info.otherSites ?? []).contains(origin)
     }
 }

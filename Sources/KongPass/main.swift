@@ -8,6 +8,13 @@ struct KongPass: App {
     var body: some Scene {
         Window("KongPass", id: "vault") {
             Root(store: store)
+                .onOpenURL { url in
+                    guard let action = try? WebAction.consume(url), !store.updating, !store.syncing,
+                          !NSApp.windows.contains(where:{ $0.attachedSheet != nil }) else { return }
+                    store.tick()
+                    store.browserTask = action
+                    NSApp.activate(ignoringOtherApps:true)
+                }
                 .task { updates.automaticCheck(store) }
                 .frame(minWidth: 900, minHeight: 580)
                 .onDisappear { store.lock() }
@@ -82,6 +89,9 @@ struct Gate: View {
             WelcomePanel(s:s)
             VStack(spacing:15) {
             VaultMenu(s:s)
+            if let action = s.browserTask, action.expires > Date() {
+                Text("解锁后核对浏览器请求 · " + action.site.origin).font(.callout).foregroundStyle(.teal)
+            }
             Text(s.restore?.lastPathComponent ?? (creating ? "创建本地保险箱" : "解锁保险箱")).font(.headline).lineLimit(2)
             SecureField(s.restore == nil ? "主密码" : "备份对应的主密码", text: $pass)
             if creating {
@@ -109,7 +119,7 @@ struct Gate: View {
                 if p.runModal() == .OK, s.generation == token { s.restore = p.url }
             }.buttonStyle(.link)
             if s.busy { ProgressView().controlSize(.small) }
-            Text("1.1.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("1.2.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:310).padding(30)
                 .background(.regularMaterial,in:RoundedRectangle(cornerRadius:24))
                 .shadow(color:.black.opacity(0.06),radius:18,y:9)
@@ -144,6 +154,7 @@ struct LibraryView: View {
     @State private var pickingBackup = false
     @State private var recovering = false
     @State private var syncSheet = false
+    @State private var webDraft: Item?
     @State private var draft: Item?
     @State private var deleting: Item?
     @AppStorage("cardsMode") private var cards = false
@@ -259,6 +270,11 @@ struct LibraryView: View {
             }
         }
         .onChange(of:selected) { _,id in if let id { s.visit(id) } }
+        .sheet(item:$s.browserTask,onDismiss:{
+            if let webDraft { draft = webDraft; self.webDraft = nil }
+        }) { request in
+            WebPanel(s:s,request:request) { item in webDraft = item; s.browserTask = nil }
+        }
         .sheet(isPresented:$s.generatorOpen) { Generator(s:s) }
         .sheet(isPresented:$passwordSheet) { PasswordSheet(s:s) }
         .sheet(isPresented:$moving) {

@@ -17,7 +17,7 @@ enum BrowserConfig {
                                       "path":bridge.path,"allowed_origins":[BrowserID.origin]]
         let bytes = try JSONSerialization.data(withJSONObject:manifest,options:.prettyPrinted)
         try fm.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
-        for name in ["worker.js","manifest.json","icon.png"] {
+        for name in ["worker.js","popup.js","popup.html","popup.css","icon.png","manifest.json"] {
             let file = bundle.appendingPathComponent("Contents/Resources/Browser/" + name)
             try Data(contentsOf:file).write(to:folder.appendingPathComponent(name),options:.atomic)
         }
@@ -55,6 +55,6 @@ struct BrowserSettings: View {
             Text("Chrome 打开 chrome://extensions，Edge 打开 edge://extensions。启用开发者模式，点「加载已解压的扩展程序」，选择 Extension 文件夹。").textSelection(.enabled)
             if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
         } header: { Label("浏览器自动填充",systemImage:"globe") }
-        footer: { Text("点击浏览器工具栏的孔钥图标，在本机解锁并确认账户。仅支持 HTTPS 同站登录表单。") }
+        footer: { Text("点击扩展识别当前 HTTPS 表单。保存、更新与复制验证码需要在孔钥确认。") }
     }
 }

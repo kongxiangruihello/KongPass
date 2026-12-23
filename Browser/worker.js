@@ -48,34 +48,49 @@ function fillPage(origin, token, account) {
 }
 
 const messages = {
-  page:'请在当前 HTTPS 登录页重新点击', form:'请显示一个完整的同站登录表单，不支持内嵌框架或注册页',
+  opened:'请在孔钥中确认操作', page:'请在当前 HTTPS 登录页重新点击', form:'请显示一个完整的同站登录表单，不支持内嵌框架或注册页',
   occupied:'密码框已有内容，请先核对并手动清空', mismatch:'用户名不匹配，请先清空网页用户名', locked:'未解锁或已取消', empty:'没有匹配该站点的登录账户',
   host:'请在 KongPass 设置中配置浏览器连接，或重新加载扩展', ok:'已填写，请核对后自行登录'
 };
 async function show(tabId, result) {
-  const ok = result === 'ok';
+  const ok = result === 'ok' || result === 'opened';
   await chrome.action.setBadgeBackgroundColor({tabId,color:ok?'#087969':'#A74424'});
   await chrome.action.setBadgeText({tabId,text:ok?'✓':'!'});
   await chrome.action.setTitle({tabId,title:messages[result] || messages.host});
 }
 const running = new Set();
-chrome.action.onClicked.addListener(async tab=>{
-  const tabId = tab.id;
-  if (running.has(tabId)) return;
+async function perform({action,tabId,href,doc}) {
+  if (running.has(tabId)) return 'locked';
   running.add(tabId);
   try {
+    const tab = await chrome.tabs.get(tabId);
     const url = new URL(tab.url);
-    if (url.protocol !== 'https:' || url.username || url.password) return await show(tabId,'page');
+    if (!tab.active || tab.pendingUrl || tab.url !== href || url.protocol !== 'https:' || url.username || url.password) return 'page';
     const origin = url.origin, token = crypto.randomUUID();
-    const [pre] = await chrome.scripting.executeScript({target:{tabId},func:fillPage,args:[origin,token,null]});
-    if (pre?.result !== 'ready' || !pre.documentId) return await show(tabId,pre?.result || 'page');
+    const target={tabId,documentIds:[doc]};
+    if (action!=='fill') {
+      const [check]=await chrome.scripting.executeScript({target,func:()=>document.visibilityState==='visible' && window===top});
+      if(!check?.result) return 'page';
+      const result=await chrome.runtime.sendNativeMessage('com.kongoffice.kongpass',{action,target:origin});
+      return result?.status==='opened'?'opened':'host';
+    }
+    const [pre] = await chrome.scripting.executeScript({target,func:fillPage,args:[origin,token,null]});
+    if (pre?.result !== 'ready' || pre.documentId!==doc) return pre?.result || 'page';
     await chrome.action.setBadgeText({tabId,text:'…'});
     const reply = await chrome.runtime.sendNativeMessage('com.kongoffice.kongpass',{origin});
-    if (reply?.status !== 'ok') return await show(tabId,reply?.status || 'host');
+    if (reply?.status !== 'ok') return reply?.status || 'host';
     const now = await chrome.tabs.get(tabId);
-    if (!now.active || now.url !== tab.url || now.pendingUrl || reply.origin !== origin) return await show(tabId,'page');
-    const [out] = await chrome.scripting.executeScript({target:{tabId,documentIds:[pre.documentId]},func:fillPage,args:[origin,token,reply]});
-    await show(tabId,out?.result || 'page');
-  } catch { await show(tabId,'host').catch(()=>{}); }
+    if (!now.active || now.url !== tab.url || now.pendingUrl || reply.origin !== origin) return 'page';
+    const [out] = await chrome.scripting.executeScript({target,func:fillPage,args:[origin,token,reply]});
+    return out?.result || 'page';
+  } catch { return 'host'; }
   finally { running.delete(tabId); }
+}
+chrome.runtime.onMessage.addListener((msg,sender,respond)=>{
+  if (sender.url!==chrome.runtime.getURL('popup.html') || !['fill','otp','register','update'].includes(msg?.action)) return false;
+  perform(msg).then(result=>{
+    show(msg.tabId,result).catch(()=>{});
+    respond(messages[result] || messages.host);
+  });
+  return true;
 });

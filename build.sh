@@ -12,7 +12,7 @@ swift release/Icon.swift
 iconutil -c icns .build/KongPass.iconset -o "$app/Contents/Resources/KongPass.icns"
 helper="$app/Contents/Helpers/KongPassBridge"
 mkdir -p "$app/Contents/Helpers" "$app/Contents/Resources/Browser"
-cp Browser/{manifest.json,worker.js} "$app/Contents/Resources/Browser/"
+cp Browser/{manifest.json,worker.js,popup.html,popup.js,popup.css} "$app/Contents/Resources/Browser/"
 cp .build/KongPass.iconset/icon_128x128.png "$app/Contents/Resources/Browser/icon.png"
 for arch in arm64 x86_64; do
     swift build -c release --arch "$arch"
@@ -30,12 +30,13 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>com.kongoffice.KongPass</string>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>com.kongoffice.KongPass.browser</string><key>CFBundleURLSchemes</key><array><string>kongpass</string></array></dict></array>
 <key>CFBundleName</key><string>KongPass</string>
 <key>CFBundleExecutable</key><string>KongPass</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>KongPass.icns</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>13</string>
+<key>CFBundleVersion</key><string>14</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>

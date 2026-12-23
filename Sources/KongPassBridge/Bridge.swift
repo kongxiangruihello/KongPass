@@ -26,12 +26,16 @@ func readExact(_ count: Int) throws -> Data {
     }
     return d
 }
-func readSite() throws -> Site {
+func readSite() throws -> (Site,String) {
     let size = try readExact(4).withUnsafeBytes { Int($0.loadUnaligned(as:UInt32.self).littleEndian) }
     guard (1...2048).contains(size) else { throw Failure.invalid }
     let obj = try JSONDecoder().decode([String:String].self,from:readExact(size))
+    if let action = obj["action"] {
+        guard let task = WebAction(origin:obj["target"] ?? "",action:action) else { throw Failure.invalid }
+        return (task.site,action)
+    }
     guard let raw = obj["origin"], let site = Site(raw),raw == site.origin else { throw Failure.invalid }
-    return site
+    return (site,"fill")
 }
 
 @MainActor func request(_ site: Site) throws -> [String:String] {
@@ -81,12 +85,17 @@ func readSite() throws -> Site {
         prompt.runModal()
         return ["status":"empty"]
     }
-    let choose = NSPopUpButton(frame:NSRect(x:0,y:0,width:355,height:30),pullsDown:false)
+    let choose = NSComboBox(frame:NSRect(x:0,y:0,width:370,height:30))
+    choose.completes = true
+    choose.numberOfVisibleItems = 8
     for (index,i) in matches.enumerated() {
-        choose.addItem(withTitle:"\(index+1). \(i.name)  ·  \(i.login)")
+        choose.addItem(withObjectValue:"\(index+1). \(i.name)  ·  \(i.login)")
     }
+    choose.selectItem(at:0)
+    choose.stringValue = choose.itemObjectValue(at:0) as? String ?? ""
     prompt.informativeText = "匹配到 \(matches.count) 个账户，收藏优先。仅将所选用户名和密码交给该页面，不会自动提交。"
     prompt.accessoryView = choose
+    prompt.window.initialFirstResponder = choose
     prompt.addButton(withTitle:"填写")
     prompt.addButton(withTitle:"取消")
     let start = ContinuousClock.now
@@ -97,15 +106,28 @@ func readSite() throws -> Site {
     defer { deadline.invalidate() }
     guard prompt.runModal() == .alertFirstButtonReturn,
           start.duration(to:.now) < .seconds(60), authorized(),
-          try Disk.read(path) == bytes, matches.indices.contains(choose.indexOfSelectedItem) else { throw Failure.invalid }
+          try Disk.read(path) == bytes, matches.indices.contains(choose.indexOfSelectedItem),
+          choose.stringValue == (choose.objectValueOfSelectedItem as? String) else { throw Failure.invalid }
     let selection = matches[choose.indexOfSelectedItem]
     return ["status":"ok","origin":site.origin,"login":selection.login,"password":selection.password]
 }
 
 @main struct NativeBridge {
-@MainActor static func main() throws {
+@MainActor static func main() async throws {
 guard authorized() else { exit(1) }
-let response = (try? request(readSite())) ?? ["status":"locked"]
+let (site,action) = try readSite()
+let response: [String:String]
+if action == "fill" {
+    response = (try? request(site)) ?? ["status":"locked"]
+} else {
+    guard let task = WebAction(origin:site.origin,action:action) else { exit(1) }
+    let link = try task.stage()
+    let bundle = URL(fileURLWithPath:CommandLine.arguments[0]).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let config = NSWorkspace.OpenConfiguration()
+    let app = try await NSWorkspace.shared.open([link],withApplicationAt:bundle,configuration:config)
+    guard app.bundleIdentifier == "com.kongoffice.KongPass" else { exit(1) }
+    response = ["status":"opened"]
+}
 let payload = try JSONEncoder().encode(response)
 guard payload.count < 1024*1024 else { exit(1) }
 var length = UInt32(payload.count).littleEndian

@@ -10,7 +10,7 @@ public struct Item: Codable, Identifiable, Equatable {
     var data: RecordData?
     public init() {}
     var searchable: [String] {
-        var tokens = [name, login, site, category, info.type.title] + info.tags
+        var tokens = [name, login, site, category, info.type.title] + info.tags + (info.otherSites ?? [])
         if info.type != .memo { tokens.append(note) }
         for field in info.fields {
             tokens.append(field.label)

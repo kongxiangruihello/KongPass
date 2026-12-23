@@ -76,16 +76,17 @@ struct MergePanel: View {
             Text("网站来源和用户名相同。请先确认属于同一账户，尤其是登录路径不同的情况。")
                 .font(.callout).foregroundStyle(.secondary)
             ForEach(s.catalog.peers(item)) { peer in
+                let differentSites = Set(item.info.otherSites ?? []) != Set(peer.info.otherSites ?? [])
                 let conflict = !(item.info.seed ?? "").isEmpty && !(peer.info.seed ?? "").isEmpty && item.info.seed != peer.info.seed
                 HStack {
                     VStack(alignment:.leading) {
                         Text(verbatim:peer.name).bold()
                         Text(verbatim:peer.site).lineLimit(1).truncationMode(.middle)
-                        Text(conflict ? "验证码密钥不同，请先核对" : (peer.password.utf8.elementsEqual(item.password.utf8) ? "密码相同" : "密码不同")).foregroundStyle(.orange)
+                        Text(differentSites ? "关联网站不同，请先核对" : conflict ? "验证码密钥不同，请先核对" : (peer.password.utf8.elementsEqual(item.password.utf8) ? "密码相同" : "密码不同")).foregroundStyle(.orange)
                     }.font(.callout)
                     Spacer()
                     Button("查看") { s.requested = peer.id }
-                    Button("合并到当前项…") { other = peer }.disabled(conflict)
+                    Button("合并到当前项…") { other = peer }.disabled(conflict || differentSites)
                 }
             }
         }.padding(14).background(.orange.opacity(0.08),in:RoundedRectangle(cornerRadius:14))
