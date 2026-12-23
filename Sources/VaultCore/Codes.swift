@@ -8,7 +8,14 @@ public struct Former: Identifiable, Codable, Equatable {
 }
 extension Item {
     public mutating func recordChange(from old: Item, now: Date = Date()) {
-        guard id == old.id, info.type == .login, !old.password.isEmpty, password != old.password else { return }
+        guard id == old.id, info.type == .login else { return }
+        let changed = !password.utf8.elementsEqual(old.password.utf8)
+        if changed || login != old.login || site != old.site || info.otherSites != old.info.otherSites || info.seed != old.info.seed {
+            info.mutedChecks = nil
+        }
+        guard changed else { return }
+        info.passwordUpdated = now
+        guard !old.password.isEmpty else { return }
         info.history = [Former(password:old.password,replaced:now)] + Array((info.history ?? []).prefix(9))
     }
 }

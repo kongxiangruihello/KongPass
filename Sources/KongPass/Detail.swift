@@ -73,7 +73,7 @@ struct Detail: View {
                 }
                 .padding(14).background(kind.tint.opacity(0.07),in:RoundedRectangle(cornerRadius:16))
                 if s.catalog.duplicates.contains(item.id) { MergePanel(s:s,item:item) }
-                Issues(item:item,audit:s.audit)
+                Issues(s:s,item:item,edit:edit)
                 if !item.info.tags.isEmpty {
                     LazyVGrid(columns:[GridItem(.adaptive(minimum:88),alignment:.leading)],alignment:.leading) {
                         ForEach(item.info.tags,id:\.self) { tag in

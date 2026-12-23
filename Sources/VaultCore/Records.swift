@@ -43,6 +43,8 @@ public struct Extra: Codable, Equatable, Identifiable {
     }
 }
 public struct RecordData: Codable, Equatable {
+    public var mutedChecks: [String]?
+    public var passwordUpdated: Date?
     public var otherSites: [String]?
     public var files: [Attachment]?
     public var history: [Former]?

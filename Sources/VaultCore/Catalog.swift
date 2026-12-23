@@ -69,6 +69,12 @@ public struct Catalog {
         switch filter {
         case "duplicates": return duplicates.contains(item.id)
         case "risk": return audit.flagged.contains(item.id)
+        case "unknown": return audit.unknown.contains(item.id)
+        case "ignored": return audit.ignored.contains(item.id)
+        case "configured": return audit.configured.contains(item.id)
+        case "age": return audit.ids(.age).contains(item.id)
+        case "invalidOTP": return audit.ids(.invalidOTP).contains(item.id)
+        case "missingOTP": return audit.ids(.missingOTP).contains(item.id)
         case "weak": return audit.weak.contains(item.id)
         case "reuse": return audit.reused.contains(item.id)
         case "site": return audit.review.contains(item.id)

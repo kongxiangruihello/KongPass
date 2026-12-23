@@ -7,28 +7,69 @@ struct SecuritySection: View {
     var body: some View {
         Section("安全中心 · 本机检查") {
             Label("待检查账户",systemImage:"checkmark.shield").badge(audit.flagged.count).tag("risk")
-            Label("弱密码",systemImage:"exclamationmark.triangle").badge(audit.weak.count).tag("weak")
-            Label("重复密码",systemImage:"square.on.square").badge(audit.reused.count).tag("reuse")
-            Label("核对网址",systemImage:"globe").badge(audit.review.count).tag("site")
+            ForEach(Finding.allCases,id:\.rawValue) { finding in
+                Label(finding.title,systemImage:finding.symbol).badge(audit.ids(finding).count).tag(finding.rawValue)
+            }
+            Label("已忽略",systemImage:"bell.slash").badge(audit.ignored.count).tag("ignored")
             Label("含附件",systemImage:"paperclip").tag("files")
         }
     }
 }
 struct Issues: View {
+    @ObservedObject var s: Store
     let item: Item
-    let audit: Audit
+    let edit: () -> Void
+    private var findings: [Finding] {
+        Finding.allCases.filter { s.audit.ids($0,includingIgnored:true).contains(item.id) }
+    }
+    private func reason(_ finding: Finding) -> String {
+        switch finding {
+        case .weak: return Audit.reason(item) ?? "请核对密码"
+        case .reuse: return "本库还有其他账户使用相同密码"
+        case .site: return "网址不符合 HTTPS 填充规则"
+        case .age: return "上次记录已满 365 天，建议复核"
+        case .invalidOTP: return "无法解析验证码配置"
+        case .missingOTP: return "孔钥未记录验证码，网站可能已启用其他验证方式"
+        }
+    }
+    private func toggle(_ finding: Finding) {
+        s.tick()
+        guard !s.busy, !s.syncing, let current = s.catalog.item(item.id), current == item else { return }
+        var changed = current
+        changed.toggleFinding(finding)
+        if s.save(s.items.map { $0.id == changed.id ? changed : $0 }) {
+            s.message(changed.info.mutedChecks?.contains(finding.rawValue) == true ? "已忽略提醒，评分不变" : "已恢复提醒")
+        }
+    }
+    private var sites: [URL] {
+        var seen = Set<URL>()
+        return ([item.site] + (item.info.otherSites ?? [])).compactMap { WebsiteReview.root($0) }.filter { seen.insert($0).inserted }
+    }
     var body: some View {
-        if audit.flagged.contains(item.id) {
-            VStack(alignment:.leading,spacing:7) {
-                Label("安全提示",systemImage:"exclamationmark.shield").font(.headline)
-                if audit.weak.contains(item.id) { Text(Audit.reason(item) ?? "请核对密码") }
-                if audit.reused.contains(item.id) { Text("其他登录账户也在使用这个密码。") }
-                if audit.weak.contains(item.id) || audit.reused.contains(item.id) {
-                    Text("请先在网站修改密码，再更新这里的记录。").font(.callout)
-                }
-                if audit.review.contains(item.id) { Text("网址不符合 HTTPS 填充规则，请核对实际登录地址。") }
-            }.frame(maxWidth:.infinity,alignment:.leading).padding(14)
-                .background(.orange.opacity(0.1),in:RoundedRectangle(cornerRadius:12))
+        if item.info.type == .login {
+            DisclosureGroup {
+                VStack(alignment:.leading,spacing:10) {
+                    if let date = item.lastPasswordRecord, date <= Date() {
+                        Text("密码记录日期 · " + date.formatted(date:.abbreviated,time:.omitted))
+                    } else { Text("密码记录日期未知") }
+                    if s.audit.configured.contains(item.id) { Text("孔钥已记录动态验证码配置") }
+                    ForEach(findings,id:\.rawValue) { finding in
+                        let muted = item.info.mutedChecks?.contains(finding.rawValue) == true
+                        HStack {
+                            Text(reason(finding)).foregroundStyle(muted ? Color.secondary : Color.primary)
+                            Spacer()
+                            Button(muted ? "恢复提醒" : "忽略") { toggle(finding) }
+                        }
+                    }
+                    if !findings.isEmpty {
+                        Button("编辑账户…",action:edit)
+                        Text("改密请先在网站完成，再更新本地记录。忽略状态随账户加密保存。").foregroundStyle(.secondary)
+                    }
+                    ForEach(sites,id:\.self) { site in WebsiteCheck(url:site) }
+                }.font(.callout).padding(.top,8)
+            } label: {
+                Label(s.audit.flagged.contains(item.id) ? "安全中心 · 有待检查项" : "安全中心与网址检查",systemImage:"checkmark.shield").font(.headline)
+            }.padding(12).background((s.audit.flagged.contains(item.id) ? Color.orange : Color.teal).opacity(0.1),in:RoundedRectangle(cornerRadius:12))
         }
     }
 }

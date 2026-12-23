@@ -1,18 +1,70 @@
 import Foundation
 
+public enum Finding: String, CaseIterable {
+    case weak, reuse, site, age, invalidOTP, missingOTP
+    public var title: String {
+        switch self {
+        case .weak: return "弱密码"
+        case .reuse: return "重复密码"
+        case .site: return "网址异常"
+        case .age: return "一年未更新"
+        case .invalidOTP: return "验证码配置异常"
+        case .missingOTP: return "未记录验证码"
+        }
+    }
+    public var symbol: String {
+        switch self {
+        case .weak: return "exclamationmark.triangle"
+        case .reuse: return "square.on.square"
+        case .site: return "globe"
+        case .age: return "calendar"
+        case .invalidOTP: return "shield.slash"
+        case .missingOTP: return "number.square"
+        }
+    }
+}
+extension Item {
+    public var lastPasswordRecord: Date? { info.passwordUpdated ?? info.history?.first?.replaced }
+    public mutating func toggleFinding(_ finding: Finding) {
+        var muted = Set(info.mutedChecks ?? [])
+        if !muted.insert(finding.rawValue).inserted { muted.remove(finding.rawValue) }
+        info.mutedChecks = muted.isEmpty ? nil : muted.sorted()
+    }
+}
+
 public struct Audit {
     public let total: Int
     public var weak = Set<UUID>()
     public var reused = Set<UUID>()
     public var review = Set<UUID>()
     public private(set) var flagged = Set<UUID>()
-    public init(_ items: [Item]) {
+    public private(set) var unknown = Set<UUID>()
+    public private(set) var ignored = Set<UUID>()
+    public private(set) var configured = Set<UUID>()
+    public private(set) var score: Int?
+    public private(set) var passed = 0
+    private var raw = [Finding:Set<UUID>]()
+    private var active = [Finding:Set<UUID>]()
+    public func ids(_ finding: Finding, includingIgnored: Bool = false) -> Set<UUID> {
+        if includingIgnored { return raw[finding] ?? [] }
+        return active[finding] ?? []
+    }
+    public init(_ items: [Item], now: Date = Date()) {
         let accounts = items.filter { $0.info.type == .login }
         total = accounts.count
         var first = [Data:UUID]()
         for i in accounts {
             if Self.reason(i) != nil { weak.insert(i.id) }
-            if !i.site.isEmpty && Site(i.site,saved:true) == nil { review.insert(i.id) }
+            let aliases = i.info.otherSites ?? []
+            if ((!i.site.isEmpty || !aliases.isEmpty) && Site(i.site,saved:true) == nil) ||
+                aliases.contains(where:{ Site($0)?.origin != $0 }) { review.insert(i.id) }
+            if let date = i.lastPasswordRecord, date <= now {
+                if now.timeIntervalSince(date) >= 365 * 86400 { raw[.age,default:[]].insert(i.id) }
+            } else { unknown.insert(i.id) }
+            if let seed = i.info.seed, !seed.isEmpty {
+                if OTP(seed) != nil { configured.insert(i.id) }
+                else { raw[.invalidOTP,default:[]].insert(i.id) }
+            } else { raw[.missingOTP,default:[]].insert(i.id) }
             guard !i.password.isEmpty else { continue }
             let key = Data(i.password.utf8)
             if let earlier = first[key] {
@@ -20,7 +72,28 @@ public struct Audit {
                 reused.insert(i.id)
             } else { first[key] = i.id }
         }
-        flagged = weak.union(reused).union(review)
+        passed = total - weak.union(reused).count
+        if total > 0 { score = 100 * passed / total }
+        raw[.weak] = weak
+        raw[.reuse] = reused
+        raw[.site] = review
+        var muted = [Finding:Set<UUID>]()
+        for account in accounts {
+            for key in account.info.mutedChecks ?? [] {
+                if let finding = Finding(rawValue:key), raw[finding]?.contains(account.id) == true {
+                    muted[finding,default:[]].insert(account.id)
+                    ignored.insert(account.id)
+                }
+            }
+        }
+        for finding in Finding.allCases {
+            let visible = (raw[finding] ?? []).subtracting(muted[finding] ?? [])
+            active[finding] = visible
+            if finding != .missingOTP { flagged.formUnion(visible) }
+        }
+        weak = ids(.weak)
+        reused = ids(.reuse)
+        review = ids(.site)
     }
 
     public static func reason(_ i: Item) -> String? {

@@ -44,27 +44,7 @@ struct Overview: View {
                     metric("收藏","star.fill",catalog.counts["+",default:0],"+",.orange)
                     metric("含附件","paperclip",catalog.counts["files",default:0],"files",.indigo)
                 }
-                HStack {
-                    Text("安全中心").font(.headline)
-                    Spacer()
-                    Text("\(audit.flagged.count) / \(audit.total) 个账户待检查").foregroundStyle(.secondary).font(.callout)
-                }
-                VStack(spacing:0) {
-                    ForEach(["weak","reuse","site"],id:\.self) { key in
-                        let count = key == "weak" ? audit.weak.count : key == "reuse" ? audit.reused.count : audit.review.count
-                        Button { filter(key) } label: {
-                            HStack(spacing:10) {
-                                Image(systemName:count > 0 ? "exclamationmark.circle" : "checkmark.circle")
-                                    .foregroundStyle(count > 0 ? Color.orange : Color.teal)
-                                Text(key == "weak" ? "弱密码" : key == "reuse" ? "重复密码" : "需核对的网址")
-                                Spacer()
-                                Text(String(count)).monospacedDigit()
-                                Image(systemName:"chevron.right").foregroundStyle(.secondary).font(.caption)
-                            }.padding(13).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
-                        if key != "site" { Divider().padding(.leading,40) }
-                    }
-                }.background(Color.secondary.opacity(0.07),in:RoundedRectangle(cornerRadius:14))
+                AuditDashboard(audit:audit,filter:filter)
                 VStack(alignment:.leading,spacing:8) {
                     HStack {
                         Text("加密附件").font(.headline)
@@ -73,7 +53,6 @@ struct Overview: View {
                     }
                     ProgressView(value:Double(catalog.fileBytes),total:Double(Attachment.combinedLimit))
                 }
-                Text("本机检查只覆盖密码长度、重复模式及网址格式。").font(.caption).foregroundStyle(.secondary)
             }.padding(20)
         }
     }

@@ -13,6 +13,8 @@ public struct AccountKey: Hashable {
         guard a.id != b.id, let key = AccountKey(a), key == AccountKey(b) else { throw Failure.invalid }
         guard Set(a.info.otherSites ?? []) == Set(b.info.otherSites ?? []) else { throw Failure.changed }
         var result = a
+        result.info.mutedChecks = nil
+        result.info.passwordUpdated = a.info.passwordUpdated ?? a.info.history?.first?.replaced
         let left = a.info.seed ?? "", right = b.info.seed ?? ""
         guard left.isEmpty || right.isEmpty || left.utf8.elementsEqual(right.utf8) else { throw Failure.changed }
         if left.isEmpty { result.info.seed = b.info.seed }
