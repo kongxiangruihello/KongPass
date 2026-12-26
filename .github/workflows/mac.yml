@@ -48,7 +48,7 @@ jobs:
           path: dist/*
   publish:
     needs: [verify, browser]
-    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 3.4.0]')
+    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 3.5.0]')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -58,6 +58,6 @@ jobs:
           name: KongPass
       - run: |
           sha256sum -c SHA256SUMS
-          gh release create v3.4.0 KongPass-3.4.0.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 3.4.0 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。安全中心新增本机风险趋势和分级整改清单。记录默认关闭，按使用日汇总，最多 90 份，仅本机加密保存。沿用 3.3.0 浏览器扩展。建议升级前导出加密备份。独立签名未配置，仍采用 GitHub 摘要校验。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
+          gh release create v3.5.0 KongPass-3.5.0.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 3.5.0 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。新增独立应急备份与恢复码、已绑定 Touch ID 验证后创建新库、只读恢复演练、同步状态与取舍预览。恢复码仅对应制作时的独立备份，不能解开原库。沿用 3.3.0 浏览器扩展。建议升级前导出加密备份。独立签名未配置，仍采用 GitHub 摘要校验。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
         env:
           GH_TOKEN: ${{ github.token }}

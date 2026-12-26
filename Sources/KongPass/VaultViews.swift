@@ -86,7 +86,7 @@ struct WelcomePanel: View {
                 Label("快速访问    " + (s.shortcutReady ? Shortcut.label(UserDefaults.standard.integer(forKey:"quickKey")) : "菜单栏"),systemImage:"bolt")
                 Label("立即锁定    ⌘ L",systemImage:"lock")
             }
-            Text("保险箱名称在锁定时可见。忘记主密码无法重置。").font(.callout).foregroundStyle(.secondary)
+            Text("保险箱名称在锁定时可见。建议提前制作应急备份。").font(.callout).foregroundStyle(.secondary)
             if !s.gateNotice.isEmpty { Text(s.gateNotice).foregroundStyle(.teal) }
         }.frame(width:374,alignment:.leading).tint(Ink.jade)
     }

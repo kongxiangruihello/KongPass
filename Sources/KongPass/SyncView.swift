@@ -26,6 +26,13 @@ struct SyncView: View {
     @State private var working = false
     @State private var notice = ""
     @State private var conflictsOnly = false
+    @State private var unresolvedOnly = false
+    @State private var checkedAt:Date?
+    private var impact:SyncImpact { SyncImpact(changes,choices:choices) }
+    private var visible:[Difference] {
+        if unresolvedOnly { return changes.filter { $0.conflict && choices[$0.id] == nil } }
+        return conflictsOnly ? changes.filter { $0.conflict } : changes
+    }
     @State private var confirming = false
     @State private var success = false
     var previous: Connection? { s.connection }
@@ -48,6 +55,8 @@ struct SyncView: View {
         guard let folder else { return }
         working = true
         conflictsOnly = false
+        unresolvedOnly = false
+        checkedAt = nil
         plan = nil
         choices = [:]
         notice = ""
@@ -61,6 +70,7 @@ struct SyncView: View {
                     notice = "本机已同步，请等待云盘完成传输。"
                     success = true
                 } else {
+                    checkedAt = Date()
                     plan = result
                     if quick { notice = "本次需要先核对差异，尚未写入。" }
                 }
@@ -119,6 +129,7 @@ struct SyncView: View {
                 SyncOptions(s:s,connection:previous).disabled(working)
             }
             if let plan {
+                SyncStatus(plan:plan,stamp:checkedAt)
                 if plan.recovering {
                     Text("发现上次写入中断。已核对本机发布文件，重新比较本机与另一台当前内容。单边项目默认保留，请重新选择冲突处理方式。").foregroundStyle(.orange)
                 }
@@ -128,7 +139,9 @@ struct SyncView: View {
                     HStack {
                         let count = changes.filter { $0.conflict }.count
                         if count > 0 {
-                            Toggle("仅显示冲突",isOn:$conflictsOnly)
+                            Toggle("仅冲突",isOn:$conflictsOnly).disabled(unresolvedOnly)
+                            Toggle("仅待决定",isOn:$unresolvedOnly)
+                            Button("重置取舍") { choices = [:] }.disabled(working || choices.isEmpty)
                             ProgressView(value:Double(count-unresolved),total:Double(count)).frame(width:112)
                             Text("已处理 \(count-unresolved) / \(count)").monospacedDigit()
                         }
@@ -136,9 +149,11 @@ struct SyncView: View {
                         Text("确认时应用全部差异").font(.caption).foregroundStyle(.secondary)
                     }
                     SyncSummary(differences:changes)
-                    List(conflictsOnly ? changes.filter { $0.conflict } : changes) { diff in
+                    Text(impact.summary).font(.caption).foregroundStyle(impact.removed + impact.outgoingDeletes > 0 ? Color.orange : Ink.type)
+                    if unresolvedOnly && unresolved == 0 { Text("冲突已处理，可取消筛选核对全部选择。").font(.caption) }
+                    List(visible) { diff in
                         SyncRow(diff:diff,choices:$choices)
-                    }.frame(height:200).disabled(working)
+                    }.frame(minHeight:120,idealHeight:180,maxHeight:215).disabled(working)
                 } else {
                     Text(plan.peer == nil ? "共 \(s.items.count) 个项目，包含附件和密码历史。请在第二台 Mac 的锁定页选择「从加密备份恢复」。" : "两台 Mac 的项目内容相同，可确认并更新同步记录。")
                 }
@@ -166,17 +181,33 @@ struct SyncView: View {
                 }
             }
         }
-        .padding(20).frame(width:690).background(Ink.page)
+        .padding(18).frame(width:710).frame(maxHeight:660).background(Ink.page)
         .interactiveDismissDisabled(working)
         .onAppear { if let previous, previous.enabled { folder = previous.folder } }
         .alert("写入加密同步文件？",isPresented:$confirming) {
             Button("取消",role:.cancel) {}
             Button("同步",action:commit)
         } message: {
-            let outgoing = changes.filter { (choices[$0.id] ?? $0.suggestion) == .local && $0.local == nil }.count
-            let deletes = changes.filter { (choices[$0.id] ?? $0.suggestion) == .remote && $0.remote == nil }.count
-            Text("本机将移除 \(deletes) 项，向同步文件传递删除 \(outgoing) 项。确认前请核对目录与选择。")
+            Text(impact.summary + (impact.copies > 0 ? "\n两版都留时，对方版本保留原标识，本机版本另存为副本。请重新核对重要标记。" : "") + "\n确认前请核对目录与选择。云盘传输完成后再到另一台核对。")
         }
+    }
+}
+
+private struct SyncStatus:View {
+    let plan:FolderSession
+    let stamp:Date?
+    var body:some View {
+        VStack(alignment:.leading,spacing:6) {
+            HStack {
+                Label(plan.localChanged ? "本机待发布" : "本机未变",systemImage:"desktopcomputer")
+                Spacer()
+                Label(plan.recovering ? "核对中断记录" : plan.initial ? "空目录" : "已读取同步目录",systemImage:"folder")
+                Spacer()
+                Label(plan.peer == nil ? "等待另一台" : !plan.paired ? "待确认配对" : plan.peerChanged ? "对方文件已变" : "对方文件未变",systemImage:"laptopcomputer")
+            }.font(.callout.weight(.medium)).foregroundStyle(Ink.jade)
+            Text("预览 " + (stamp?.formatted() ?? "") + " · 仅反映已下载的文件，无法确认另一台 Mac 的实时状态。")
+                .font(.caption).foregroundStyle(.secondary)
+        }.padding(10).paperPanel(10)
     }
 }
 

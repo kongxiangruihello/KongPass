@@ -7,6 +7,10 @@ public enum Health {
         guard data == snapshot else { throw Failure.changed }
         let decoded = try box.open(data)
         guard decoded.elementsEqual(items,by:{ Merge.equal($0,$1) }), Attachment.size(decoded) <= Attachment.combinedLimit else { throw Failure.invalid }
+        return try validateAttachments(decoded)
+    }
+    static func validateAttachments(_ decoded:[Item]) throws -> Int {
+        guard Attachment.size(decoded) <= Attachment.combinedLimit else { throw Failure.invalid }
         var count = 0
         for item in decoded {
             let files = item.info.files ?? []

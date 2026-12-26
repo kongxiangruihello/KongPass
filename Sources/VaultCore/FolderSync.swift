@@ -269,3 +269,32 @@ public struct FolderSession {
         return (result,items)
     }
 }
+
+/// Count the consequences of the selected resolutions without generating copies.
+public struct SyncImpact {
+    public private(set) var added = 0
+    public private(set) var replaced = 0
+    public private(set) var removed = 0
+    public private(set) var outgoingDeletes = 0
+    public private(set) var copies = 0
+    public private(set) var pending = 0
+    public init(_ changes:[Difference],choices:[UUID:Decision]) {
+        for diff in changes {
+            if diff.conflict && choices[diff.id] == nil { pending += 1; continue }
+            switch choices[diff.id] ?? diff.suggestion {
+            case .remote:
+                if diff.remote == nil { removed += 1 }
+                else if diff.local == nil { added += 1 }
+                else { replaced += 1 }
+            case .local:
+                if diff.local == nil { outgoingDeletes += 1 }
+            case .both:
+                if diff.local == nil || diff.remote == nil { pending += 1 }
+                else { copies += 1 }
+            }
+        }
+    }
+    public var summary:String {
+        "本机新增 \(added) · 替换 \(replaced) · 双版本 \(copies) · 移除 \(removed) · 向对方传递删除 \(outgoingDeletes)"
+    }
+}

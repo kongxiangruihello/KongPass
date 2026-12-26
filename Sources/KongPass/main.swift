@@ -97,6 +97,7 @@ struct Gate: View {
     @State private var pass = ""
     @State private var again = ""
     @State private var confirm = false
+    @State private var rescue = false
     @State private var canTouch = false
     var creating: Bool { !s.exists && s.restore == nil }
     func submit() {
@@ -121,7 +122,7 @@ struct Gate: View {
             SecureField(s.restore == nil ? "主密码" : "备份对应的主密码", text: $pass)
             if creating {
                 SecureField("确认主密码", text: $again)
-                Text("至少 12 个字符。请妥善保管，遗忘后无法重置。").font(.callout)
+                Text("至少 12 个字符。创建后请制作应急备份。").font(.callout)
             }
             Button(s.restore != nil ? "验证并恢复" : creating ? "创建保险箱" : "解锁") {
                 if s.restore != nil && s.exists { confirm = true } else { submit() }
@@ -142,6 +143,11 @@ struct Gate: View {
                         s.browserTask = nil
                     } catch { s.error = "保存前版本已变化，请手动选择其他加密备份。" }
                 }
+            }
+            if s.restore == nil {
+                Button("忘记主密码？恢复与演练…") {
+                    pass = ""; again = ""; s.browserTask = nil; rescue = true
+                }.buttonStyle(.link).sheet(isPresented:$rescue) { EmergencyView(s:s) }
             }
             if s.restore == nil && canTouch {
                 Button("使用 Touch ID", systemImage: "touchid") { s.authenticate("", touch: true) }
@@ -167,7 +173,7 @@ struct Gate: View {
                 }.buttonStyle(.link)
             }
             if s.busy { ProgressView().controlSize(.small) }
-            Text("3.4.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("3.5.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:316).padding(26)
                 .paperPanel(20)
                 .shadow(color:.black.opacity(0.07),radius:18,y:8)
@@ -212,6 +218,7 @@ struct LibraryView: View {
     @AppStorage("libraryOrder") private var order = AccountOrder.name
     @State private var marked = Set<UUID>()
     @State private var recovering = false
+    @State private var rescue = false
     @State private var syncSheet = false
     @State private var generatedDraft: UUID?
     @State private var webDraft: Item?
@@ -298,6 +305,7 @@ struct LibraryView: View {
             .safeAreaInset(edge: .bottom,spacing:0) {
                 VStack(alignment:.leading, spacing:10) {
                     Menu("备份与导入",systemImage:"externaldrive") {
+                        Button("主密码恢复与演练…") { rescue = true }
                         Button("导出加密备份…") { s.backup() }
                         Button("从备份找回项目…") { pickingBackup = true }
                         Button("备份与恢复…") { recovering = true }
@@ -432,6 +440,7 @@ struct LibraryView: View {
                 filter = "*"; query = ""; selected = id; recovering = false
             }
         }
+        .sheet(isPresented:$rescue) { EmergencyView(s:s) }
         .sheet(isPresented:$syncSheet) { SyncView(s:s) }
         .sheet(isPresented:$importing) {
             ImportSheet(s:s) { filter = "c:导入账户"; query = ""; selected = nil }
