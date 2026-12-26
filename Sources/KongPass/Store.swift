@@ -115,7 +115,7 @@ import VaultCore
         let recent: [UUID]
     }
     private var latest: (SearchKey,BrowserResults)?
-    @Published private(set) var catalog = Catalog([]) { didSet { latest = nil; drag = nil } }
+    @Published private(set) var catalog = Catalog([]) { didSet { latest = nil; drag = nil; if clip?.account != nil { clear() } } }
     func browserResults(_ query:String, filter:String?, favorites:Bool, order:AccountOrder) -> BrowserResults {
         let key = SearchKey(query:query,filter:filter,favorites:favorites,order:order,recent:filter == "recent" ? recent.ids : [])
         if let latest, latest.0 == key { return latest.1 }
@@ -158,7 +158,17 @@ import VaultCore
             self.error = "无法更改投影模式，请检查保险箱目录权限，并暂停投影。"
         }
     }
-    private var clip: Int?
+    @Published private(set) var clip:ClipSession?
+    func finishSequence() {
+        tick()
+        guard let clip, let id = clip.account, clip.seconds(NSPasteboard.general.changeCount,now:ProcessInfo.processInfo.systemUptime) > 0,
+              box != nil, let row = catalog.item(id), !row.password.isEmpty else { clear(); return }
+        copy(row.password)
+    }
+    func copyCode(_ code:OTP) {
+        let now = Date()
+        copy(code.code(now),validFor:code.remaining(now))
+    }
     private var last = ProcessInfo.processInfo.systemUptime
     private var operation = UUID()
     @Published private(set) var slot = VaultSlot.personal()
@@ -209,6 +219,7 @@ import VaultCore
         last = ProcessInfo.processInfo.systemUptime
     }
     func tick() {
+        if let clip, clip.seconds(NSPasteboard.general.changeCount,now:ProcessInfo.processInfo.systemUptime) == 0 { clear() }
         if let task = browserTask, !task.valid() {
             browserTask = nil
             if box == nil { gateNotice = "浏览器请求已过期，请重新点击扩展。" }
@@ -270,25 +281,36 @@ import VaultCore
         clear()
     }
     func clear() {
-        if let clip, NSPasteboard.general.changeCount == clip { NSPasteboard.general.clearContents() }
+        Shortcut.shared.cancelSecond()
+        if let clip, NSPasteboard.general.changeCount == clip.change { NSPasteboard.general.clearContents() }
         clip = nil
     }
-    func copy(_ value: String, validFor: Int? = nil) {
+    func copy(_ value: String, validFor: Int? = nil, followedBy account:UUID? = nil) {
         tick()
         guard box != nil, !value.isEmpty else { return }
+        clear()
+        if let account {
+            guard let row = catalog.item(account), !row.password.isEmpty, !row.login.isEmpty,
+                  row.login.utf8.elementsEqual(value.utf8),
+                  Shortcut.shared.arm({ [weak self] in self?.finishSequence() }) else {
+                error = "无法启用连续复制，请检查 ⌃⌥⌘P 是否被占用。"
+                return
+            }
+        }
         let lifetime = min(clearSeconds,max(1,validFor ?? clearSeconds))
         let p = NSPasteboard.general
         p.prepareForNewContents(with: [.currentHostOnly])
         let entry = NSPasteboardItem()
         guard entry.setData(Data(), forType:.init("org.nspasteboard.ConcealedType")),
               entry.setString(value,forType:.string), p.writeObjects([entry]) else {
+            Shortcut.shared.cancelSecond()
             error = "无法写入剪贴板。"
             return
         }
-        clip = p.changeCount
-        let n = clip
+        let n = p.changeCount
+        clip = ClipSession(change:n,deadline:ProcessInfo.processInfo.systemUptime+Double(lifetime),account:account)
         message("已复制 · \(lifetime) 秒后清除")
-        DispatchQueue.main.asyncAfter(deadline: .now()+Double(lifetime)) { if self.clip == n { self.clear() } }
+        DispatchQueue.main.asyncAfter(deadline: .now()+Double(lifetime)) { if self.clip?.change == n { self.clear() } }
     }
     func message(_ s: String) {
         notice = s

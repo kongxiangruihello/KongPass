@@ -24,6 +24,7 @@ private struct ValueRow: View {
     let value: String
     var secret = false
     @State private var revealed = false
+    @State private var large = false
     var body: some View {
         HStack(spacing:12) {
             VStack(alignment:.leading,spacing:6) {
@@ -34,6 +35,8 @@ private struct ValueRow: View {
             }
             Spacer()
             if secret {
+                Button("大字显示",systemImage:"textformat.size.larger") { large = true }.help("大字显示 15 秒")
+                    .popover(isPresented:$large) { LargeSecret(value:value) }
                 Button(revealed ? "隐藏" : "显示",systemImage:revealed ? "eye.slash" : "eye") { revealed.toggle() }
                     .help(revealed ? "隐藏" : "显示 15 秒")
             }
@@ -67,7 +70,7 @@ struct Detail: View {
                 Button("密码",systemImage:"key") { s.visit(item.id); s.copy(item.password) }
             }
             if let code = OTP(item.info.seed ?? "") {
-                Button("验证码",systemImage:"timer") { s.visit(item.id); s.copy(code.code()) }
+                Button("验证码",systemImage:"timer") { s.visit(item.id); s.copyCode(code) }
             }
         }.buttonStyle(.bordered).tint(kind.tint).controlSize(.small)
     }
@@ -138,7 +141,7 @@ struct Detail: View {
                             HStack {
                                 Text(code.code(time.date)).font(.title.monospacedDigit()).tracking(4)
                                 Spacer()
-                                Button("复制验证码") { s.copy(code.code()) }
+                                Button("复制验证码") { s.copyCode(code) }
                             }
                             ProgressView(value:Double(code.remaining(time.date)),total:Double(code.period))
                         }.padding().paperPanel()

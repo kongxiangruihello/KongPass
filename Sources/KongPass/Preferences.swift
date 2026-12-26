@@ -71,6 +71,7 @@ struct Preferences: View {
                 if conflict { Text("无法注册该组合，原设置已保留。").foregroundStyle(.orange) }
                 if !s.shortcutReady { Text("快捷键不可用，请更换组合或使用菜单栏。") }
             } header: { Label("快捷键",systemImage:"keyboard") }
+            QuickSettings()
     }
     @ViewBuilder private var software: some View {
             Section {

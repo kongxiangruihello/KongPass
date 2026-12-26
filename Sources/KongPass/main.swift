@@ -41,7 +41,9 @@ struct KongPass: App {
         Window("快速访问",id:"quick") {
             Quick(s:store)
         }.windowStyle(.hiddenTitleBar).windowResizability(.contentSize).defaultPosition(.center).windowLevel(.floating)
-        MenuBarExtra("KongPass",systemImage:"lock.shield") { Tray(s:store) }.menuBarExtraStyle(.window)
+        MenuBarExtra { Tray(s:store) } label: {
+            HStack { Image(systemName:"lock.shield"); ClipClock(s:store,compact:true) }
+        }.menuBarExtraStyle(.window)
         Settings { Preferences(s: store, updates: updates) }
     }
 }
@@ -164,7 +166,7 @@ struct Gate: View {
                 }.buttonStyle(.link)
             }
             if s.busy { ProgressView().controlSize(.small) }
-            Text("3.0.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("3.1.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:316).padding(26)
                 .paperPanel(20)
                 .shadow(color:.black.opacity(0.07),radius:18,y:8)
@@ -356,6 +358,7 @@ struct LibraryView: View {
             .keyboardShortcut("n").help("新建当前类型，点箭头选择其他类型")
             Button("保险箱概览",systemImage:"house") { marked.removeAll(); selected = nil; filter = "*"; query = "" }
                 .keyboardShortcut("0").help("返回保险箱概览 ⌘0")
+            ClipClock(s:s).font(.caption)
             Button("锁定",systemImage:"lock.fill") { s.lock() }.help("锁定 ⌘L")
         }
         .overlay(alignment:.bottom) {
@@ -373,10 +376,14 @@ struct LibraryView: View {
         .sheet(item:$s.browserTask,onDismiss:{
             if let webDraft { draft = webDraft; self.webDraft = nil }
         }) { request in
+            if request.kind == .matches {
+                Quick(s:s,web:request)
+            } else {
             WebPanel(s:s,request:request) { item in
                 generatedDraft = (request.kind == .prepare || request.kind == .change) ? item.id : nil
                 webDraft = item
                 s.browserTask = nil
+            }
             }
         }
         .sheet(isPresented:$s.generatorOpen) { Generator(s:s) }
