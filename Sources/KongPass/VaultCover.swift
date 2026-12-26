@@ -32,30 +32,40 @@ extension View {
 }
 
 // The dial is decorative. All lock states are described by text.
+private struct DialLines: Shape {
+    let ornaments: Bool
+    func path(in rect:CGRect) -> Path {
+        var path = Path()
+        let r = min(rect.width,rect.height)/2
+        let center = CGAffineTransform(translationX:rect.midX,y:rect.midY)
+        if !ornaments {
+            for scale:CGFloat in [0.99,0.94,0.77,0.49,0.45] {
+                let a = r * scale
+                path.addEllipse(in:CGRect(x:rect.midX-a,y:rect.midY-a,width:2*a,height:2*a))
+            }
+        }
+        for i in 0..<60 {
+            let turn = center.rotated(by:CGFloat(i) * .pi / 30)
+            if ornaments {
+                if i.isMultiple(of:2) {
+                    let oval = CGRect(x:-r*0.29,y:-r*0.74,width:r*0.58,height:r*0.25)
+                    path.addEllipse(in:oval,transform:turn)
+                }
+            } else {
+                path.move(to:CGPoint(x:0,y:-r*0.93).applying(turn))
+                let length:CGFloat = i.isMultiple(of:5) ? 0.79 : 0.86
+                path.addLine(to:CGPoint(x:0,y:-r*length).applying(turn))
+            }
+        }
+        return path
+    }
+}
+
 struct Dial: View {
     var body: some View {
         ZStack {
-            Canvas { context,size in
-                let r = min(size.width,size.height)/2
-                context.translateBy(x:size.width/2,y:size.height/2)
-                for scale:CGFloat in [0.99,0.94,0.77,0.49,0.45] {
-                    let a = r * scale
-                    context.stroke(Path(ellipseIn:CGRect(x:-a,y:-a,width:2*a,height:2*a)),
-                                   with:.color(Ink.gold.opacity(0.62)),lineWidth:0.8)
-                }
-                for i in 0..<60 {
-                    let major = i % 5 == 0
-                    var tick = Path()
-                    tick.move(to:CGPoint(x:0,y:-0.93*r))
-                    tick.addLine(to:CGPoint(x:0,y:-(major ? 0.79 : 0.86)*r))
-                    context.stroke(tick,with:.color(Ink.gold.opacity(major ? 1 : 0.54)),lineWidth:major ? 1.6 : 0.7)
-                    if i.isMultiple(of:2) {
-                        let oval = CGRect(x:-r*0.29,y:-r*0.74,width:r*0.58,height:r*0.25)
-                        context.stroke(Path(ellipseIn:oval),with:.color(Ink.gold.opacity(0.38)),lineWidth:0.6)
-                    }
-                    context.rotate(by:.degrees(6))
-                }
-            }
+            DialLines(ornaments:false).stroke(Ink.gold.opacity(0.85),lineWidth:0.85)
+            DialLines(ornaments:true).stroke(Ink.gold.opacity(0.44),lineWidth:0.65)
             Image(systemName:"key.fill").resizable().scaledToFit().foregroundStyle(Ink.gold)
                 .scaleEffect(0.28)
         }.aspectRatio(1,contentMode:.fit).accessibilityHidden(true).allowsHitTesting(false)
