@@ -30,6 +30,15 @@ struct Overview: View {
         case .frequent:
             FrequentGrid(items:catalog.shortcuts(recent:recent),open:openItem)
         case .reminders:
+                if !catalog.expiring.isEmpty {
+                    Button { filter("expiry") } label: {
+                        HStack {
+                            Label("证件、银行卡与授权",systemImage:"calendar.badge.clock")
+                            Spacer()
+                            Text("\(catalog.expiring.count) 项临近或已到期")
+                        }.padding(12).background(.orange.opacity(0.1),in:RoundedRectangle(cornerRadius:12))
+                    }.buttonStyle(.plain)
+                }
                 if !catalog.reviewIDs.isEmpty {
                     Button { filter("due") } label: {
                         HStack {
@@ -124,6 +133,7 @@ struct SearchHeader: View {
                             Text("name:名称   user:用户名   site:网站")
                             Text("tag:标签   category:分类")
                             Text("is:pin 置顶   is:star 收藏   has:file 附件   has:otp 验证码")
+                            Text("has:expiry 已设到期日期")
                             Button("试用组合筛选") { text = "is:star has:file"; hints = false }
                         }.padding(16)
                     }

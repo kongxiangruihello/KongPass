@@ -6,6 +6,15 @@ import VaultCore
 @MainActor final class Store: ObservableObject {
     @Published private(set) var recent = RecentAccounts()
     @Published private(set) var folders: [SmartFolder] = []
+    @Published private(set) var patterns: [ItemPattern] = []
+    private func patternKey(_ b:Box) -> String { "patterns." + slot.id + "." + b.salt.base64EncodedString() }
+    func savePatterns(_ list:[ItemPattern]) -> Bool {
+        tick()
+        guard let box, !busy, !syncing, !updating, let bytes = try? box.sealPatterns(list) else { return false }
+        UserDefaults.standard.set(bytes,forKey:patternKey(box))
+        patterns = list
+        return true
+    }
     private func folderKey(_ b:Box) -> String { "smart." + slot.id + "." + b.salt.base64EncodedString() }
     func saveFolders(_ list:[SmartFolder]) -> Bool {
         tick()
@@ -98,8 +107,11 @@ import VaultCore
                 try PasswordChange(snapshot:snapshot,current:current,next:next)
             }.value
             guard token == generation, self.snapshot == snapshot, !syncing, !updating else { return false }
+            let updatedPatterns = try plan.newBox.sealPatterns(patterns)
             let updatedRules = try plan.newBox.sealFolders(folders)
             try plan.commit(to:file)
+            UserDefaults.standard.set(updatedPatterns,forKey:patternKey(plan.newBox))
+            UserDefaults.standard.removeObject(forKey:patternKey(box))
             UserDefaults.standard.set(updatedRules,forKey:folderKey(plan.newBox))
             UserDefaults.standard.removeObject(forKey:folderKey(box))
             let oldTouch = Finger.file(box.salt,in:base)
@@ -166,6 +178,7 @@ import VaultCore
         generatorOpen = false
         requested = nil
         folders = []
+        patterns = []
         catalog = Catalog([])
         biometric = false
         touchStatus = ""
@@ -266,6 +279,10 @@ import VaultCore
                     do { folders = try b.openFolders(data) }
                     catch { folders = []; message("本机智能分类无法读取，保险箱项目未受影响。") }
                 } else { folders = [] }
+                if let data = UserDefaults.standard.data(forKey:patternKey(b)) {
+                    do { patterns = try b.openPatterns(data) }
+                    catch { patterns = []; message("无法读取本机模板，保险箱项目未受影响。") }
+                } else { patterns = [] }
                 backupPlan = UserDefaults.standard.data(forKey:planKey(b)).flatMap { try? JSONDecoder().decode(BackupPlan.self,from:$0) }
                 box = b
                 if PendingSave.pending(base) {

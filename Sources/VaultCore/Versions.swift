@@ -85,6 +85,7 @@ public struct VersionDiff {
         if a.info.files != b.info.files { names.append("附件") }
         if a.note != b.note || a.info.fields != b.info.fields { names.append("备注或字段") }
         if a.info.history != b.info.history { names.append("密码历史") }
+        if a.info.expiresOn != b.info.expiresOn || a.info.advanceDays != b.info.advanceDays { names.append("到期日期或提醒") }
         if a.info.reviewOn != b.info.reviewOn || a.info.mutedChecks != b.info.mutedChecks { names.append("提醒") }
         return names.isEmpty ? "其他字段或时间信息" : names.joined(separator:"、")
     }

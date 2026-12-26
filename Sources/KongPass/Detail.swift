@@ -92,6 +92,7 @@ struct Detail: View {
                     Text((item.info.modifiedAt == nil ? "添加于 " : "修改于 ") + date.formatted(date:.abbreviated,time:.shortened))
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                if kind.hasDeadline { DocumentSummary(s:s,item:item,edit:edit) }
                 if kind == .login { AccountStatus(s:s,item:item,edit:edit) }
                 if s.catalog.duplicates.contains(item.id) { MergePanel(s:s,item:item) }
                 Issues(s:s,item:item,edit:edit)
@@ -136,6 +137,7 @@ struct Detail: View {
                 if let old = item.info.history, !old.isEmpty {
                     DisclosureGroup("密码历史（\(old.count)）") {
                         ForEach(old) { h in
+                            PasswordComparison(item:item,former:h)
                             ValueRow(store:s,label:"替换于 " + h.replaced.formatted(),value:h.password,secret:true)
                         }
                     }
@@ -145,6 +147,7 @@ struct Detail: View {
                     Text(verbatim:item.note)
                 }
                 Divider()
+                PatternButton(s:s,item:item)
                 Button("移入回收站…",role:.destructive,action:delete).buttonStyle(.borderless)
             }.padding(26)
         }
@@ -176,6 +179,9 @@ struct Editor: View {
                         TextField("用户名",text:$item.login)
                         SecureField("密码",text:$item.password)
                         StrengthMeter(password:item.password,login:item.login)
+                        if item.usedBefore(item.password) {
+                            Label("此密码曾出现在该账户的历史记录中。",systemImage:"arrow.counterclockwise").foregroundStyle(.orange)
+                        }
                         Button("密码生成器…",systemImage:"key.fill") { generator = true }
                     }
                     if kind == .login || kind == .license { TextField("网站",text:$item.site) }
@@ -198,6 +204,7 @@ struct Editor: View {
                         }
                     }
                 }
+                if kind.hasDeadline { DeadlineEditor(item:$item) }
                 if kind == .login {
                     Section("密码复核提醒") {
                         Toggle("到期时在孔钥内提醒",isOn:Binding(get:{ item.info.reviewOn != nil },set:{ enabled in

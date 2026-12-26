@@ -103,7 +103,7 @@ public struct SearchTerm {
         case "name": return matches(i.name)
         case "category": return matches(i.category)
         case "is": return value == "pin" ? i.isPinned : value == "star" && i.star
-        case "has": return value == "file" ? !(i.info.files ?? []).isEmpty : value == "otp" && !(i.info.seed ?? "").isEmpty
+        case "has": return value == "expiry" ? i.alertStart != nil : value == "file" ? !(i.info.files ?? []).isEmpty : value == "otp" && !(i.info.seed ?? "").isEmpty
         default: return false
         }
     }

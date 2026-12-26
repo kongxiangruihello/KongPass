@@ -34,6 +34,7 @@ struct ItemBrowser: View {
     }
     @ViewBuilder private func flags(_ item: Item) -> some View {
         if item.isPinned { Image(systemName:"pin.fill").foregroundStyle(.teal).help("已置顶") }
+        if s.catalog.expiring.contains(item.id) { Image(systemName:"calendar.badge.clock").foregroundStyle(.orange).help("即将到期或已到期") }
         if s.catalog.reviewIDs.contains(item.id) { Image(systemName:"bell.fill").foregroundStyle(.orange).help("密码复核已到期") }
         if s.catalog.duplicates.contains(item.id) { Image(systemName:"square.on.square").foregroundStyle(.indigo).help("疑似重复账户") }
         if s.audit.flagged.contains(item.id) { Image(systemName:"exclamationmark.triangle").foregroundStyle(.orange).help("请查看安全提示") }

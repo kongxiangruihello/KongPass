@@ -44,6 +44,8 @@ public struct Extra: Codable, Equatable, Identifiable {
 }
 public struct RecordData: Codable, Equatable {
     public var pinned: Bool?
+    public var expiresOn: Date?
+    public var advanceDays: Int?
     public var reviewOn: Date?
     public var addedAt: Date?
     public var modifiedAt: Date?

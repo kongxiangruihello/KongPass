@@ -139,7 +139,7 @@ struct Gate: View {
                 if p.runModal() == .OK, s.generation == token { s.browserTask = nil; s.restore = p.url }
             }.buttonStyle(.link)
             if s.busy { ProgressView().controlSize(.small) }
-            Text("1.8.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("1.9.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:310).padding(30)
                 .background(.regularMaterial,in:RoundedRectangle(cornerRadius:24))
                 .shadow(color:.black.opacity(0.06),radius:18,y:9)
@@ -216,6 +216,7 @@ struct LibraryView: View {
                 Section("浏览") {
                     Label("全部项目",systemImage:"square.grid.2x2").badge(s.items.count).tag("*")
                     Label("置顶",systemImage:"pin.fill").badge(s.catalog.counts["pins",default:0]).tag("pins")
+                    Label("到期提醒",systemImage:"calendar.badge.clock").badge(s.catalog.expiring.count).tag("expiry")
                     Label("密码复核",systemImage:"bell").badge(s.catalog.reviewIDs.count).tag("due")
                     Label("最近使用",systemImage:"clock").tag("recent")
                     Label("最近添加",systemImage:"calendar.badge.plus").badge(s.catalog.counts["added",default:0]).tag("added")
@@ -284,6 +285,7 @@ struct LibraryView: View {
             Button("密码生成器",systemImage:"key.fill") { s.generatorOpen = true }
                 .keyboardShortcut("g",modifiers:[.command,.shift]).help("密码生成器 ⇧⌘G")
             Menu {
+                TemplateMenu(s:s) { draft = $0 }
                 ForEach(Kind.allCases,id: \.self) { kind in
                     Button(kind.title,systemImage:kind.symbol) { create(kind) }
                 }

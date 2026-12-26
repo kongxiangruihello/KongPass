@@ -18,6 +18,7 @@ public struct Catalog {
         return (duplicateGroups[key] ?? []).filter { $0 != item.id }.compactMap { self.item($0) }
     }
     private let origins: [String:[Int]]
+    public let expiring: Set<UUID>
     public let reviewIDs: Set<UUID>
     public let nextReview: Date?
     public func alternatives(_ item:Item) -> [Item] {
@@ -49,7 +50,7 @@ public struct Catalog {
     public init(_ list: [Item], now: Date = Date()) {
         var sites = [String:[Int]]()
         var firstSite = [String:Int]()
-        var due = Set<UUID>()
+        var due = Set<UUID>(), deadlines = Set<UUID>()
         var upcoming: Date?
         items = list
         audit = Audit(list,now:now)
@@ -70,6 +71,11 @@ public struct Catalog {
         for (n,i) in list.enumerated() {
             lookup[i.id] = n
             if i.isPinned { tally["pins",default:0] += 1 }
+            if let start = i.alertStart {
+                if start <= now { deadlines.insert(i.id) }
+                else { upcoming = min(upcoming ?? start,start) }
+                if let date = i.info.expiresOn, date > now { upcoming = min(upcoming ?? date,date) }
+            }
             let account = AccountKey(i)
             if i.info.type == .login {
                 if let date = i.info.reviewOn {
@@ -99,6 +105,7 @@ public struct Catalog {
             fields.append(Self.fold(i.searchable.joined(separator:"\u{1f}")).precomposedStringWithCanonicalMapping as NSString)
         }
         origins = sites
+        expiring = deadlines
         reviewIDs = due
         nextReview = upcoming
         added = latest(additions)
@@ -134,6 +141,7 @@ public struct Catalog {
     public func accepts(_ item: Item, filter: String?) -> Bool {
         switch filter {
         case "pins": return item.isPinned
+        case "expiry": return expiring.contains(item.id)
         case "due": return reviewIDs.contains(item.id)
         case "added": return byID[item.id].map { added.contains($0) } ?? false
         case "modified": return byID[item.id].map { modified.contains($0) } ?? false

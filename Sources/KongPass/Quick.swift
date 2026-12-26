@@ -52,6 +52,7 @@ struct Tray: View {
     @Environment(\.openWindow) var open
     @Environment(\.dismiss) var dismiss
     @AppStorage("quickKey") private var shortcut = 0
+    @State private var search = ""
     private func show(_ window:String) {
         dismiss()
         NSApp.activate(ignoringOtherApps:true)
@@ -98,10 +99,15 @@ struct Tray: View {
                 }
             }.buttonStyle(.borderedProminent).tint(.teal)
             if s.box != nil {
-                let recent = s.catalog.results("",filter:"recent",limit:4,recent:s.recent.ids)
-                let stars = s.catalog.results("",filter:"+",limit:4)
-                if !recent.isEmpty { entries("最近使用",recent) }
-                if !stars.isEmpty { entries("收藏",stars) }
+                TextField("查找并打开项目",text:$search).textFieldStyle(.roundedBorder)
+                if search.isEmpty {
+                    let frequent = s.catalog.shortcuts(recent:s.recent.ids)
+                    if !frequent.isEmpty { entries("置顶、收藏与最近使用",frequent) }
+                } else {
+                    let found = s.catalog.results(search,favorites:true,limit:7)
+                    if found.isEmpty { Text("未找到项目").foregroundStyle(.secondary) }
+                    else { entries(found.count > 6 ? "前 6 项 · 可继续缩小范围" : "匹配项目",Array(found.prefix(6))) }
+                }
                 Divider()
                 HStack {
                     Button("生成密码") {
@@ -122,6 +128,8 @@ struct Tray: View {
                 Button("退出孔钥") { s.lock(); NSApp.terminate(nil) }
             }.buttonStyle(.plain).foregroundStyle(.secondary)
         }.padding(15).frame(width:320).onAppear { s.tick() }
+        .onDisappear { search = "" }
+        .onChange(of:s.generation) { search = "" }
     }
 }
 
@@ -131,6 +139,14 @@ struct Quick: View {
     @Environment(\.dismissWindow) var dismiss
     @State private var query = ""
     @FocusState private var focused: Bool
+    @State private var selected: UUID?
+    private func inspect(_ id:UUID) {
+        s.tick()
+        guard s.box != nil, s.catalog.item(id) != nil else { return }
+        s.requested = id
+        open(id:"vault")
+        dismiss(id:"quick")
+    }
     func copy(_ value: String, _ id: UUID) {
         s.visit(id)
         s.copy(value)
@@ -139,6 +155,8 @@ struct Quick: View {
     }
     var body: some View {
         let results = s.catalog.results(query,favorites:true,limit:41)
+        let hits = BrowserResults(Array(results.prefix(40)))
+        let current = hits.selected(selected) ?? results.first
         VStack(spacing:10) {
             if s.box == nil {
                 Image(systemName:"lock.shield").font(.largeTitle).foregroundStyle(.teal)
@@ -147,12 +165,18 @@ struct Quick: View {
             } else {
                 HStack {
                     Image(systemName:"magnifyingglass")
-                    TextField("搜索项目，回车复制首项密码",text:$query)
+                    TextField("搜索项目，↑ ↓ 选择，回车复制密码",text:$query)
                         .textFieldStyle(.plain).focused($focused)
-                        .onSubmit { if let i = results.first, !i.password.isEmpty { copy(i.password,i.id) } }
+                        .onKeyPress(.upArrow) { selected = hits.step(current?.id,direction:-1); return .handled }
+                        .onKeyPress(.downArrow) { selected = hits.step(current?.id,direction:1); return .handled }
+                        .onSubmit {
+                            guard let i = current else { return }
+                            if i.password.isEmpty { inspect(i.id) } else { copy(i.password,i.id) }
+                        }
                     Button("锁定",systemImage:"lock") { s.lock() }.labelStyle(.iconOnly)
                 }.font(.title3)
                 Divider()
+                ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing:8) {
                         ForEach(results.prefix(40)) { i in
@@ -167,20 +191,20 @@ struct Quick: View {
                                 if !i.password.isEmpty { Button("密码") { copy(i.password,i.id) } }
                                 if let otp = OTP(i.info.seed ?? "") { Button("验证码") { copy(otp.code(),i.id) } }
                                 Button("查看",systemImage:"arrow.up.right.square") {
-                                    s.requested = i.id
-                                    open(id:"vault")
-                                    dismiss(id:"quick")
+                                    inspect(i.id)
                                 }.labelStyle(.iconOnly)
-                            }.padding(.vertical,4)
+                            }.padding(6).background(current?.id == i.id ? Color.teal.opacity(0.16) : Color.clear,in:RoundedRectangle(cornerRadius:9)).id(i.id)
                         }
                         if results.count > 40 { Text("仅显示前 40 项，请缩小搜索范围").foregroundStyle(.secondary) }
                         if results.isEmpty { Text("没有匹配项目").foregroundStyle(.secondary) }
                     }
+                }.onChange(of:current?.id) { _,id in if let id { proxy.scrollTo(id) } }
                 }
             }
         }.padding(20).frame(width:540,height:360)
-        .onAppear { query = ""; focused = true }
-        .onChange(of:s.generation) { query = "" }
+        .onChange(of:query) { selected = nil }
+        .onAppear { query = ""; selected = nil; focused = true }
+        .onChange(of:s.generation) { query = ""; selected = nil }
         .onExitCommand { dismiss(id:"quick") }
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didResignActiveNotification)) { _ in dismiss(id:"quick") }
     }
