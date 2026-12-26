@@ -48,11 +48,22 @@ public struct Merge {
     // Passwords can differ even when Swift considers their Unicode text equivalent.
     static func equal(_ a:Item?,_ b:Item?) -> Bool {
         guard let a, let b else { return a == nil && b == nil }
-        guard a == b, a.password.utf8.elementsEqual(b.password.utf8) else { return false }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys,.withoutEscapingSlashes]
-        guard let x = try? encoder.encode(a), let y = try? encoder.encode(b) else { return false }
-        return x == y
+        // Equatable checks structure, counts and raw attachment bytes. Swift
+        // String equality normalizes Unicode, so also check every free text field.
+        guard a == b else { return false }
+        func same(_ x:String,_ y:String) -> Bool { x.utf8.elementsEqual(y.utf8) }
+        guard same(a.name,b.name), same(a.login,b.login), same(a.password,b.password),
+              same(a.site,b.site), same(a.note,b.note), same(a.category,b.category) else { return false }
+        guard let x = a.data, let y = b.data else { return true }
+        return same(x.seed ?? "",y.seed ?? "")
+            && same(x.billing?.amount ?? "",y.billing?.amount ?? "")
+            && same(x.billing?.currency ?? "",y.billing?.currency ?? "")
+            && x.tags.elementsEqual(y.tags,by:same)
+            && (x.otherSites ?? []).elementsEqual(y.otherSites ?? [],by:same)
+            && (x.mutedChecks ?? []).elementsEqual(y.mutedChecks ?? [],by:same)
+            && x.fields.elementsEqual(y.fields) { same($0.label,$1.label) && same($0.value,$1.value) }
+            && (x.history ?? []).elementsEqual(y.history ?? []) { same($0.password,$1.password) }
+            && (x.files ?? []).elementsEqual(y.files ?? []) { same($0.name,$1.name) }
     }
     public func resolve(_ choices:[UUID:Decision]) throws -> [Item] {
         var result = common

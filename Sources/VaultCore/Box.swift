@@ -94,7 +94,7 @@ public enum Disk {
     }
     public static func checkedCopy(_ data: Data, to url: URL) throws {
         try data.write(to:url,options:.withoutOverwriting)
-        guard try Data(contentsOf:url) == data else { throw Failure.invalid }
+        guard try Attachment.boundedRead(url,limit:data.count) == data else { throw Failure.invalid }
     }
     public static func commit(_ data: Data, to url: URL, replacing previous: Data?) throws {
         _ = try Box.getSalt(data)

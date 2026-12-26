@@ -27,7 +27,13 @@ enum Installer {
         for case let path as URL in scan {
             guard try path.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink == false else { throw Failure.invalid }
         }
-        guard let bundle = Bundle(url:app), bundle.bundleIdentifier == "com.kongoffice.KongPass",
+        for component in ["Contents/MacOS/KongPass","Contents/Helpers/KongPassBridge"] {
+            let file = app.appendingPathComponent(component)
+            guard try file.resourceValues(forKeys:[.isRegularFileKey]).isRegularFile == true,
+                  fm.isExecutableFile(atPath:file.path) else { throw Failure.invalid }
+        }
+        guard let bundle = Bundle(url:app),
+              bundle.object(forInfoDictionaryKey:"CFBundleExecutable") as? String == "KongPass", bundle.bundleIdentifier == "com.kongoffice.KongPass",
               bundle.executableURL?.lastPathComponent == "KongPass",
               bundle.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String == version else { throw Failure.invalid }
         try run("/usr/bin/codesign",["--verify","--deep","--strict",app.path])

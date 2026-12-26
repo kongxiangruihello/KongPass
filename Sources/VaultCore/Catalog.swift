@@ -36,7 +36,7 @@ public struct Catalog {
         var output = list
         for (index, value) in list.enumerated() {
             if let old = item(value.id) {
-                if old == value && old.password.utf8.elementsEqual(value.password.utf8) { continue }
+                if Merge.equal(old,value) { continue }
                 output[index].info.addedAt = old.info.addedAt
                 output[index].info.modifiedAt = now
             } else {
@@ -74,8 +74,16 @@ public struct Catalog {
         var matches = [AccountKey:[UUID]]()
         lookup.reserveCapacity(list.count)
         var additions = [(Int,Date)](), edits = [(Int,Date)]()
-        func latest(_ values:[(Int,Date)]) -> [Int] {
-            values.sorted { $0.1 == $1.1 ? $0.0 > $1.0 : $0.1 > $1.1 }.prefix(50).map { $0.0 }
+        // Indices arrive in ascending order. Insert before ties so later rows win.
+        func record(_ n:Int,_ date:Date,in rows:inout [(Int,Date)]) {
+            if rows.count == 50 && date < rows[49].1 { return }
+            var lo = 0, hi = rows.count
+            while lo < hi {
+                let mid = (lo + hi) / 2
+                if rows[mid].1 > date { lo = mid + 1 } else { hi = mid }
+            }
+            rows.insert((n,date),at:lo)
+            if rows.count > 50 { rows.removeLast() }
         }
         fields.reserveCapacity(list.count)
         for (n,i) in list.enumerated() {
@@ -106,8 +114,8 @@ public struct Catalog {
                     else { firstSite[origin] = n }
                 }
             }
-            if let date = i.info.addedAt { additions.append((n,date)) }
-            if let date = i.info.modifiedAt { edits.append((n,date)) }
+            if let date = i.info.addedAt { record(n,date,in:&additions) }
+            if let date = i.info.modifiedAt { record(n,date,in:&edits) }
             if let key = account {
                 if let id = first[key] { matches[key,default:[id]].append(i.id) }
                 else { first[key] = i.id }
@@ -136,8 +144,8 @@ public struct Catalog {
         expiring = deadlines
         reviewIDs = due
         nextReview = upcoming
-        added = latest(additions)
-        modified = latest(edits)
+        added = additions.map { $0.0 }
+        modified = edits.map { $0.0 }
         tally["added"] = added.count
         tally["modified"] = modified.count
         duplicateGroups = matches

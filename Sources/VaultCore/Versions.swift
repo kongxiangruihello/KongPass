@@ -141,10 +141,39 @@ public struct PendingSave: Codable {
     private let salt: Data
     private let id: UUID
     private let digest: Data
+    private let expectedDigest:Data?
+    public enum Outcome { case previous, completed, uncertain, damaged }
+    // Only called after successful authentication. Never replay a write on unlock.
+    public static func reconcile(_ root:URL,current:Data) throws -> Outcome {
+        guard try Disk.read(root.appendingPathComponent("vault.kongpass")) == current else { throw Failure.changed }
+        let url = path(root)
+        let marker:Self
+        let backup:URL
+        do {
+            marker = try JSONDecoder().decode(Self.self,from:Attachment.boundedRead(url,limit:2048))
+            backup = try checkpoint(root)
+        } catch {
+            try FileManager.default.moveItem(at:url,to:root.appendingPathComponent("DamagedSave-\(UUID()).json"))
+            return .damaged
+        }
+        let digest = Data(SHA256.hash(data:current))
+        let result:Outcome
+        if digest == marker.digest { result = .previous }
+        else if digest == marker.expectedDigest { result = .completed }
+        else {
+            let bytes = try Disk.read(backup)
+            guard Data(SHA256.hash(data:bytes)) == marker.digest else { throw Failure.changed }
+            try Disk.checkedCopy(bytes,to:root.appendingPathComponent("BeforeInterruption-\(UUID()).kongpass"))
+            result = .uncertain
+        }
+        try FileManager.default.removeItem(at:url)
+        return result
+    }
     private static func path(_ root:URL) -> URL { root.appendingPathComponent("PendingSave.json") }
-    public static func begin(root:URL,entry:Recovery.Entry,snapshot:Data) throws {
+    public static func begin(root:URL,entry:Recovery.Entry,snapshot:Data,expected:Data? = nil) throws {
+        guard !pending(root) else { throw Failure.changed }
         guard entry.area == .history, let id = UUID(uuidString:entry.id.deletingPathExtension().lastPathComponent) else { throw Failure.invalid }
-        let marker = PendingSave(salt:try Box.getSalt(snapshot),id:id,digest:Data(SHA256.hash(data:snapshot)))
+        let marker = PendingSave(salt:try Box.getSalt(snapshot),id:id,digest:Data(SHA256.hash(data:snapshot)),expectedDigest:expected.map { Data(SHA256.hash(data:$0)) })
         try JSONEncoder().encode(marker).write(to:path(root),options:.atomic)
     }
     public static func pending(_ root:URL) -> Bool { FileManager.default.fileExists(atPath:path(root).path) }

@@ -382,8 +382,14 @@ import VaultCore
                 box = b
                 if source != nil { configureChecks(monitor:false,automatic:false) }
                 if PendingSave.pending(base) {
-                    PendingSave.finish(base)
-                    message("上次保存未正常结束，当前库已验证。可在历史版本中核对保存前的项目。")
+                    do {
+                        switch try PendingSave.reconcile(base,current:bytes) {
+                        case .previous: self.error = "上次保存中断，当前仍为保存前版本。请核对最近修改。"
+                        case .completed: self.error = "上次保存已写入，当前库与预期文件一致。"
+                        case .uncertain: self.error = "无法确认上次写入结果。保存前副本已另存为 BeforeInterruption 文件，请核对。"
+                        case .damaged: self.error = "保存标记或历史副本异常。已保留异常标记，请立即导出加密备份。"
+                        }
+                    } catch { self.error = "无法核对上次保存。请导出备份，检查磁盘空间和权限后重新解锁。" }
                 }
                 busy = false
                 scheduledBackup()
@@ -474,9 +480,9 @@ import VaultCore
             let list = restoring ? proposed : catalog.stamped(proposed)
             let data = try box.seal(list)
             let archive = Recovery(root:base,box:box)
-            guard try Disk.read(file) == snapshot else { throw Failure.changed }
+            guard !PendingSave.pending(base), try Disk.read(file) == snapshot else { throw Failure.changed }
             let saved = try archive.checkpoint(snapshot)
-            try PendingSave.begin(root:base,entry:saved,snapshot:snapshot)
+            try PendingSave.begin(root:base,entry:saved,snapshot:snapshot,expected:data)
             try Disk.commit(data, to: file, replacing: snapshot)
             guard try Disk.read(file) == data else { throw Failure.changed }
             PendingSave.finish(base)

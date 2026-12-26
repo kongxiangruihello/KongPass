@@ -8,6 +8,10 @@ public struct Release: Decodable {
         public let size: Int
         public func verifyFile(_ url:URL) throws -> Bool {
             guard size > 0, size <= Box.limit else { return false }
+            var file = url
+            file.removeAllCachedResourceValues()
+            let attrs = try file.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
+            guard attrs.isRegularFile == true, attrs.isSymbolicLink != true, attrs.fileSize == size else { return false }
             let input = try FileHandle(forReadingFrom:url)
             defer { try? input.close() }
             var hash = SHA256()
@@ -29,8 +33,12 @@ public struct Release: Decodable {
     public let assets: [Asset]
     public var version: String { String(tag_name.dropFirst()) }
     public var package: Asset? {
-        assets.first { $0.name == "KongPass-\(version).zip" && $0.size > 0 && $0.size <= 64*1024*1024 &&
-            $0.digest?.count == 71 && $0.digest?.hasPrefix("sha256:") == true }
+        let matches = assets.filter { $0.name == "KongPass-\(version).zip" }
+        guard matches.count == 1, let asset = matches.first, asset.size > 0, asset.size <= Box.limit,
+              let digest = asset.digest, digest.hasPrefix("sha256:"), digest.utf8.count == 71,
+              digest.utf8.dropFirst(7).allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
+        else { return nil }
+        return asset
     }
     public static func downloadURL(_ url:URL) -> Bool {
         guard url.scheme == "https", url.user == nil, url.password == nil, url.port == nil || url.port == 443,
@@ -41,10 +49,16 @@ public struct Release: Decodable {
         let releases = try JSONDecoder().decode([Release].self, from:data)
         let base = current.split(separator:".").compactMap { Int($0) }
         guard base.count == 3, base.allSatisfy({ $0 >= 0 }), base.map(String.init).joined(separator:".") == current else { throw Failure.invalid }
-        return releases.filter { r in
+        let eligible = releases.filter { r in
             let v = r.version.split(separator:".").compactMap { Int($0) }
             return !r.draft && v.count == 3 && v.allSatisfy { $0 >= 0 } &&
                 "v" + v.map(String.init).joined(separator:".") == r.tag_name && base.lexicographicallyPrecedes(v)
-        }.max { $0.version.compare($1.version,options:.numeric) == .orderedAscending }
+        }
+        guard let newest = eligible.max(by:{ a,b in
+            let lhs = a.version.split(separator:".").compactMap { Int($0) }
+            return lhs.lexicographicallyPrecedes(b.version.split(separator:".").compactMap { Int($0) })
+        }) else { return nil }
+        guard eligible.filter({ $0.tag_name == newest.tag_name }).count == 1 else { throw Failure.invalid }
+        return newest
     }
 }
