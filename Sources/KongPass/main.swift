@@ -11,7 +11,7 @@ struct KongPass: App {
                 .onOpenURL { url in
                     guard let action = try? WebAction.consume(url) else { return }
                     store.tick()
-                    guard !store.updating, !store.syncing, !store.busy, store.restore == nil,
+                    guard !store.presenting, !store.updating, !store.syncing, !store.busy, store.restore == nil,
                           store.browserTask == nil, store.exists,
                           !NSApp.windows.contains(where:{ $0.attachedSheet != nil }) else {
                         let alert = NSAlert()
@@ -33,6 +33,8 @@ struct KongPass: App {
                 Button("检查更新…") { updates.check(store) }.disabled(updates.busy || store.busy)
             }
             CommandGroup(replacing: .newItem) {
+                Button(store.presenting ? "退出投影隐私模式" : "投影隐私模式") { store.togglePresentation() }
+                    .keyboardShortcut("p",modifiers:[.command,.shift])
                 Button("锁定保险箱") { store.lock() }.keyboardShortcut("l")
             }
         }
@@ -51,7 +53,14 @@ struct Root: View {
     private let workspace = NSWorkspace.shared.notificationCenter
     var body: some View {
         Group {
-            if store.box == nil { Gate(s: store).disabled(store.updating || store.syncing) }
+            if store.presenting {
+                VStack(spacing:18) {
+                    Image(systemName:"eye.slash").font(.system(size:42)).foregroundStyle(.teal)
+                    Text("投影隐私模式").font(.title)
+                    Text("保险箱已锁定，浏览器请求已暂停。退出后需重新解锁。")
+                    Button("退出隐私模式") { store.togglePresentation() }
+                }.frame(maxWidth:.infinity,maxHeight:.infinity)
+            } else if store.box == nil { Gate(s: store).disabled(store.updating || store.syncing) }
             else { LibraryView(s: store) }
         }
         .id(store.generation)
@@ -152,7 +161,7 @@ struct Gate: View {
                 }.buttonStyle(.link)
             }
             if s.busy { ProgressView().controlSize(.small) }
-            Text("2.2.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("2.3.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:316).padding(26)
                 .background(.regularMaterial,in:RoundedRectangle(cornerRadius:24))
                 .overlay(RoundedRectangle(cornerRadius:24).strokeBorder(Color.teal.opacity(0.2)))
@@ -186,6 +195,7 @@ struct LibraryView: View {
     @State private var moving = false
     @State private var smart: SmartFolder?
     @State private var sourceCategory = ""
+    @State private var health = false
     @State private var pickingBackup = false
     @State private var batch = false
     @AppStorage("libraryOrder") private var order = AccountOrder.name
@@ -264,6 +274,7 @@ struct LibraryView: View {
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment:.leading, spacing:10) {
                     Button("从备份找回项目…",systemImage:"arrow.down.doc") { pickingBackup = true }
+                    Button("保险箱健康…",systemImage:"heart.text.square") { health = true }
                     Button("备份与恢复…",systemImage:"clock.arrow.circlepath") { recovering = true }
                     Button("手动同步…",systemImage:"arrow.triangle.2.circlepath") { syncSheet = true }
                     Button("导入账户 CSV…",systemImage:"square.and.arrow.down") { importing = true }
@@ -362,6 +373,7 @@ struct LibraryView: View {
         .sheet(isPresented:$batch) {
             BatchView(s:s,rows:rows,preselected:marked.count > 1 ? marked : [])
         }
+        .sheet(isPresented:$health) { HealthView(s:s) }
         .sheet(isPresented:$recovering) {
             RecoveryView(s:s) { id in
                 filter = "*"; query = ""; selected = id; recovering = false

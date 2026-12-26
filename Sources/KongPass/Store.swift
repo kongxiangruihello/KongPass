@@ -102,7 +102,12 @@ import VaultCore
     @Published var restore: URL? { didSet { verifiedDigest = nil } }
     @Published var generation = UUID()
     @Published var biometric = false
-    private var snapshot: Data?
+    private(set) var snapshot: Data?
+    @Published var presenting = false
+    func togglePresentation() {
+        lock()
+        presenting.toggle()
+    }
     private var clip: Int?
     private var last = ProcessInfo.processInfo.systemUptime
     private var operation = UUID()
@@ -233,6 +238,7 @@ import VaultCore
         DispatchQueue.main.asyncAfter(deadline: .now()+3) { if self.notice == s { self.notice = "" } }
     }
     func authenticate(_ pass: String, touch: Bool = false, creating: Bool = false, verifyOnly: Bool = false) {
+        guard !presenting else { return }
         guard !updating, !busy, !syncing, box == nil, !creating || pass.count >= 12 else { return }
         busy = true
         let token = UUID()
@@ -358,6 +364,7 @@ import VaultCore
                 UserDefaults.standard.set(try JSONEncoder().encode(result.0),forKey:key)
                 if let current = self.box, planKey(current) == key {
                     backupPlan = result.0
+                    if result.1 > 0 { message("旧备份异常，请检查保险箱健康") }
                     backupStatus = result.1 == 0 ? "已核对文件并验证解密" : "备份验证通过，\(result.1) 个异常旧文件未清理"
                 }
             } catch {

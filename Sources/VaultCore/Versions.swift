@@ -6,6 +6,35 @@ public struct BackupPlan: Codable {
     public let folder: URL
     public var hours: Int
     public var days: Int
+    public var tiered: Bool?
+    public func checkLatest(box:Box) throws {
+        guard let record = receipts.last else { throw Failure.invalid }
+        let archive = Recovery(root:folder,box:box)
+        guard let entry = try archive.list(.automatic).first(where:{
+            $0.id.deletingPathExtension().lastPathComponent == record.id.uuidString
+        }) else { throw Failure.changed }
+        _ = try archive.read(entry,matching:record.digest)
+    }
+
+    private func expiredIDs(_ now:Date) -> Set<UUID> {
+        let cutoff = now.addingTimeInterval(-Double(days)*86400)
+        guard tiered == true else { return Set(receipts.filter { $0.date < cutoff }.map(\.id)) }
+        var calendar = Calendar(identifier:.iso8601)
+        calendar.timeZone = TimeZone(secondsFromGMT:0)!
+        var buckets = Set<String>()
+        var expired = Set<UUID>()
+        for record in receipts.sorted(by:{ $0.date > $1.date }) {
+            let age = now.timeIntervalSince(record.date) / 86400
+            if age < 1 { continue }
+            if age >= 365 { expired.insert(record.id); continue }
+            let unit:Calendar.Component = age < 7 ? .day : age < 56 ? .weekOfYear : .month
+            if let start = calendar.dateInterval(of:unit,for:record.date)?.start,
+               !buckets.insert("\(unit)-\(start.timeIntervalSince1970)").inserted {
+                expired.insert(record.id)
+            }
+        }
+        return expired
+    }
     public var enabled: Bool
     private struct Record: Codable {
         let id: UUID
@@ -41,16 +70,24 @@ public struct BackupPlan: Codable {
         guard digest == Data(SHA256.hash(data:data)),
               let id = UUID(uuidString:receipt.id.deletingPathExtension().lastPathComponent) else { throw Failure.changed }
         var skipped = 0
-        let cutoff = now.addingTimeInterval(-Double(days)*86400)
-        let expired = receipts.filter { $0.date < cutoff }
+        var ids = expiredIDs(now)
+        if last != nil {
+            do { try checkLatest(box:box) }
+            catch {
+                // Preserve older recovery points when the previous backup cannot be verified.
+                receipts.append(Record(id:id,date:now,digest:digest))
+                return 1
+            }
+        }
+        let expired = receipts.filter { ids.contains($0.id) }
         if !expired.isEmpty, let entries = try? archive.list(.automatic) {
             let files = Dictionary(entries.map { ($0.id.deletingPathExtension().lastPathComponent,$0) },uniquingKeysWith:{ a,_ in a })
             for record in expired {
                 guard let entry = files[record.id.uuidString] else { continue }
                 do { try archive.expire(entry,matching:record.digest) }
-                catch { skipped += 1 }
+                catch { skipped += 1; ids.remove(record.id) }
             }
-            receipts.removeAll { $0.date < cutoff }
+            receipts.removeAll { ids.contains($0.id) }
         }
         receipts.append(Record(id:id,date:now,digest:digest))
         return skipped

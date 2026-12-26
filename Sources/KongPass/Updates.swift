@@ -3,7 +3,12 @@ import SwiftUI
 import VaultCore
 
 @MainActor final class Updates: ObservableObject {
-    static let current = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "2.2.0"
+    static let current = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "2.3.0"
+    @Published private(set) var history = UserDefaults.standard.stringArray(forKey:"installHistory") ?? []
+    private func record(_ text:String) {
+        history = Array(([Date().formatted() + " · " + text] + history).prefix(6))
+        UserDefaults.standard.set(history,forKey:"installHistory")
+    }
     @Published var busy = false
     @Published var status = ""
     @Published var stage = 0
@@ -74,12 +79,21 @@ import VaultCore
                     return
                 }
                 guard let asset = next.package else { throw Failure.invalid }
+                if let key = UpdatePublisher.pinnedKey {
+                    do { try UpdatePublisher.verify(next,key:key) }
+                    catch {
+                        status = "更新包独立签名缺失或无效，已拒绝安装。"
+                        record(status)
+                        _ = alert("KongPass 更新",status)
+                        return
+                    }
+                }
                 status = "可更新至 " + next.version
                 guard !store.busy, !store.syncing, !store.copyingBackup, !NSApp.windows.contains(where: { $0.attachedSheet != nil }) else {
                     status += "。请完成当前操作再检查更新。"
                     return
                 }
-                guard alert(status,"从 GitHub 下载自用测试版，校验后替换应用并重新启动。请先保存编辑。未做 Apple 公证。",action:"下载并安装") else { return }
+                guard alert(status,"锁定后先为本机保险箱建立加密副本，再从 GitHub 下载自用测试版，校验后替换应用并重新启动。请先保存编辑。未做 Apple 公证。",action:"下载并安装") else { return }
                 guard !store.busy, !store.syncing, !store.copyingBackup else {
                     status = "请在当前操作完成后重新检查更新。"
                     return
@@ -92,6 +106,14 @@ import VaultCore
                     panel?.orderOut(nil)
                     panel?.contentView = nil
                     panel = nil
+                }
+                status = "正在核对升级前的加密副本…"
+                do { _ = try await Task.detached { try Health.beforeUpdate() }.value }
+                catch {
+                    status = "升级前备份失败，已取消更新。请检查磁盘空间与保险箱目录。"
+                    record(status)
+                    _ = alert("KongPass 更新",status)
+                    return
                 }
                 showProgress(next.version,size:asset.size)
                 let source = URL(string:"https://github.com/\(repo)/releases/download/\(next.tag_name)/\(asset.name)")!
@@ -122,6 +144,7 @@ import VaultCore
                 config.createsNewApplicationInstance = true
                 do {
                     _ = try await NSWorkspace.shared.openApplication(at:target, configuration:config)
+                    record(Self.current + " → " + next.version + " 已请求启动")
                     NSApp.terminate(nil)
                 } catch {
                     _ = try FileManager.default.replaceItemAt(target, withItemAt:backup)
@@ -130,6 +153,7 @@ import VaultCore
             } catch {
                 let phase = ["下载","安装包校验","解压","应用验证","应用替换","重新启动"][stage]
                 status = installing ? phase + "未完成。请检查应用目录写入权限、网络和系统安全提示。若已替换，旧版会自动恢复或保留为 .bak 文件。" : "检查失败，请检查网络或稍后再试。"
+                if installing { record(targetVersion + " · " + phase + "未完成") }
                 if !automatic || installing { _ = alert("KongPass 更新",status) }
             }
         }

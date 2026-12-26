@@ -36,9 +36,14 @@ struct BackupControls: View {
                     Text("每天").tag(24)
                     Text("每周").tag(168)
                 }.pickerStyle(.segmented)
+                Toggle("分层保留（替代固定天数）",isOn:Binding(get:{ plan.tiered == true },set:{ value in change { $0.tiered = value } }))
+                if plan.tiered == true {
+                    Text("24 小时内全留，此后至 7 天每日一份、至 56 天每周一份、至 365 天每月一份。按 UTC 分组，验证后清理。").font(.callout).fixedSize(horizontal:false,vertical:true)
+                } else {
                 Picker("保留时间",selection:Binding(get:{ plan.days },set:{ n in change { $0.days = n } })) {
                     ForEach([7,30,90,365],id:\.self) { n in Text("\(n) 天").tag(n) }
                 }.pickerStyle(.segmented)
+                }
                 Text("新备份核对并解密成功后，才清理本机在此目录登记且内容未变的过期自动备份。关闭后保留已有文件。").font(.callout)
                 Toggle("启用自动备份",isOn:Binding(get:{ plan.enabled },set:{ enabled in change { $0.enabled = enabled } }))
                 if let last = plan.last { Text("上次验证通过 · " + last.formatted()).foregroundStyle(.secondary) }

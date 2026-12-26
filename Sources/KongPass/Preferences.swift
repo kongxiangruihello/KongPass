@@ -53,6 +53,12 @@ struct Preferences: View {
             } header: { Label("快捷键",systemImage:"keyboard") }
             Section {
                 LabeledContent("当前版本",value:Updates.current)
+                LabeledContent("独立签名验证",value:UpdatePublisher.pinnedKey == nil ? "未配置 · 使用 GitHub 摘要校验" : "已启用")
+                if !updates.history.isEmpty {
+                    DisclosureGroup("近期安装记录") {
+                        ForEach(updates.history.indices,id:\.self) { n in Text(updates.history[n]).font(.caption) }
+                    }
+                }
                 Toggle("每天首次启动时检查更新",isOn:$automatic)
                 Button("检查更新…") { updates.check(s) }.disabled(updates.busy || s.busy)
                 if !updates.status.isEmpty { Text(updates.status) }

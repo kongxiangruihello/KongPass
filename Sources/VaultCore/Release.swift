@@ -23,6 +23,7 @@ public struct Release: Decodable {
             bytes.count == size && digest == "sha256:" + SHA256.hash(data: bytes).map { String(format:"%02x",$0) }.joined()
         }
     }
+    public let body: String?
     public let tag_name: String
     public let draft: Bool
     public let assets: [Asset]
