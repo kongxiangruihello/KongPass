@@ -28,7 +28,8 @@ with tempfile.TemporaryDirectory() as work,sync_playwright() as p:
     page.goto('https://login.example.org/sso')
     user=page.locator('input').first
     user.click()
-    host=page.locator('html>div')
+    # A non-interactive post-submit reminder can coexist with the input hint.
+    host=page.locator('html>div:not([style*="pointer-events: none"])')
     expect(host).to_have_count(0)
     w.evaluate("""async()=>chrome.scripting.registerContentScripts([{id:'kp-login.example.org',matches:['https://login.example.org/*'],js:['form.js','inline.js']}])""")
     page.reload()
