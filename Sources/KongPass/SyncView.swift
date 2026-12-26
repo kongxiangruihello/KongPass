@@ -18,6 +18,7 @@ struct SyncView: View {
     @State private var choices = [UUID:Decision]()
     @State private var working = false
     @State private var notice = ""
+    @State private var conflictsOnly = false
     @State private var confirming = false
     @State private var success = false
     var previous: Connection? { s.connection }
@@ -39,6 +40,7 @@ struct SyncView: View {
     func preview() {
         guard let folder else { return }
         working = true
+        conflictsOnly = false
         plan = nil
         choices = [:]
         notice = ""
@@ -92,7 +94,17 @@ struct SyncView: View {
                 Text(plan.initial ? "首次发布：完整加密库将写入所选文件夹。" : plan.peer == nil ? "尚未收到另一台 Mac 的文件。仅更新本机的加密副本。" : "差异共 \(changes.count) 项，待决定 \(unresolved) 项。可逐项更改取舍。")
                     .font(.headline)
                 if !changes.isEmpty && plan.peer != nil {
-                    List(changes) { diff in
+                    HStack {
+                        let count = changes.filter { $0.conflict }.count
+                        if count > 0 {
+                            Toggle("仅显示冲突",isOn:$conflictsOnly)
+                            ProgressView(value:Double(count-unresolved),total:Double(count)).frame(width:112)
+                            Text("已处理 \(count-unresolved) / \(count)").monospacedDigit()
+                        }
+                        Spacer()
+                        Text("确认时应用全部差异").font(.caption).foregroundStyle(.secondary)
+                    }
+                    List(conflictsOnly ? changes.filter { $0.conflict } : changes) { diff in
                         SyncRow(diff:diff,choices:$choices)
                     }.frame(height:230)
                 } else {
@@ -142,11 +154,16 @@ private struct SyncRow: View {
     var body: some View {
         HStack {
             VStack(alignment:.leading,spacing:3) {
-                Text(diff.summary).font(.headline).foregroundStyle(diff.conflict ? Color.orange : .primary)
+                if diff.conflict {
+                    Label(choices[diff.id] == nil ? "待选择" : "已选择",systemImage:choices[diff.id] == nil ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .foregroundStyle(choices[diff.id] == nil ? Color.orange : Color.teal).font(.headline)
+                } else { Text(diff.summary).font(.headline) }
                 Text("本机：" + label(diff.local))
                 Text("另一台：" + label(diff.remote))
                 if let a = diff.local, let b = diff.remote {
-                    Text(a.password.utf8.elementsEqual(b.password.utf8) ? "项目内容不同" : "登录密码不同").font(.caption).foregroundStyle(.secondary)
+                    Text("差异 · " + VersionDiff.fields(a,b)).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                } else {
+                    Text("删除与保留").font(.caption).foregroundStyle(.orange)
                 }
             }.lineLimit(1)
             Spacer()

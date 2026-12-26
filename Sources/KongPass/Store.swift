@@ -106,7 +106,7 @@ import VaultCore
             if Finger.enabled(box.salt,in:base) { try? FileManager.default.removeItem(at:oldTouch) }
             UserDefaults.standard.removeObject(forKey:syncKey(box))
             lock()
-            gateNotice = "改密成功。请用新密码解锁，重新配置指纹和同步。"
+            gateNotice = "改密成功。请用新密码解锁，重新配置指纹、自动备份和同步。"
             if Finger.enabled(box.salt,in:base) { gateNotice += "旧指纹配置未能移除，仍可能用于恢复的旧库。" }
             return true
         } catch { return false }
@@ -153,6 +153,9 @@ import VaultCore
         return "folder." + Data(tag).base64EncodedString()
     }
     func lock() {
+        backupPlan = nil
+        backupStatus = ""
+        retryAfter = .distantPast
         drag = nil
         operation = UUID()
         gateNotice = ""
@@ -263,7 +266,14 @@ import VaultCore
                     do { folders = try b.openFolders(data) }
                     catch { folders = []; message("本机智能分类无法读取，保险箱项目未受影响。") }
                 } else { folders = [] }
+                backupPlan = UserDefaults.standard.data(forKey:planKey(b)).flatMap { try? JSONDecoder().decode(BackupPlan.self,from:$0) }
                 box = b
+                if PendingSave.pending(base) {
+                    PendingSave.finish(base)
+                    message("上次保存未正常结束，当前库已验证。可在历史版本中核对保存前的项目。")
+                }
+                busy = false
+                scheduledBackup()
                 if source != nil { message("已恢复 \(records.items.count) 条记录") }
             } catch {
                 guard token == operation else { return }
@@ -271,6 +281,54 @@ import VaultCore
             }
             busy = false
         }
+    }
+    @Published private(set) var backupPlan: BackupPlan?
+    @Published private(set) var copyingBackup = false
+    @Published private(set) var backupStatus = ""
+    private var retryAfter = Date.distantPast
+    private func planKey(_ box:Box) -> String { "backups." + slot.id + "." + box.salt.base64EncodedString() }
+    func configureBackup(_ plan:BackupPlan) {
+        guard let box, !copyingBackup, let data = try? JSONEncoder().encode(plan) else { return }
+        UserDefaults.standard.set(data,forKey:planKey(box))
+        backupPlan = plan
+        retryAfter = .distantPast
+        backupStatus = ""
+    }
+    func scheduledBackup(force:Bool = false) {
+        guard let box, let snapshot, let plan = backupPlan, plan.enabled,
+              !copyingBackup, !busy, !syncing, !updating,
+              force || (Date() >= retryAfter && plan.due(Date())) else { return }
+        let token = generation
+        let key = planKey(box)
+        let local = file
+        copyingBackup = true
+        backupStatus = "正在写入并验证备份…"
+        Task {
+            defer { copyingBackup = false }
+            do {
+                let result = try await Task.detached(priority:.utility) { () throws -> (BackupPlan,Int) in
+                    var updated = plan
+                    guard try Disk.read(local) == snapshot else { throw Failure.changed }
+                    let skipped = try updated.run(snapshot,box:box)
+                    return (updated,skipped)
+                }.value
+                UserDefaults.standard.set(try JSONEncoder().encode(result.0),forKey:key)
+                if let current = self.box, planKey(current) == key {
+                    backupPlan = result.0
+                    backupStatus = result.1 == 0 ? "已核对文件并验证解密" : "备份验证通过，\(result.1) 个异常旧文件未清理"
+                }
+            } catch {
+                guard generation == token else { return }
+                retryAfter = Date().addingTimeInterval(300)
+                backupStatus = "备份失败，请检查目录、空间和文件权限。5 分钟后重试。"
+                message("自动备份失败，请查看备份设置")
+            }
+        }
+    }
+    func archive(_ area:Recovery.Area) -> Recovery? {
+        if area != .automatic { return recovery }
+        guard let folder = backupPlan?.folder, let box, FileManager.default.fileExists(atPath:folder.path) else { return nil }
+        return Recovery(root:folder,box:box)
     }
     var recovery: Recovery? { box.map { Recovery(root:base,box:$0) } }
     func trash(_ item: Item) -> Bool {
@@ -298,7 +356,10 @@ import VaultCore
             let archive = Recovery(root:base,box:box)
             guard try Disk.read(file) == snapshot else { throw Failure.changed }
             let saved = try archive.checkpoint(snapshot)
+            try PendingSave.begin(root:base,entry:saved,snapshot:snapshot)
             try Disk.commit(data, to: file, replacing: snapshot)
+            guard try Disk.read(file) == data else { throw Failure.changed }
+            PendingSave.finish(base)
             do { try archive.trim(keeping:saved) }
             catch { message("已保存，但旧版本清理未完成。") }
             self.snapshot = data

@@ -69,6 +69,7 @@ struct Root: View {
         }
         .onDisappear { if let monitor { NSEvent.removeMonitor(monitor) } }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in store.tick() }
+        .onReceive(Timer.publish(every:60,on:.main,in:.common).autoconnect()) { _ in store.tick(); store.scheduledBackup() }
         .onReceive(workspace.publisher(for: NSWorkspace.willSleepNotification)) { _ in store.lock() }
         .onReceive(workspace.publisher(for: NSWorkspace.screensDidSleepNotification)) { _ in store.lock() }
         .onReceive(workspace.publisher(for: NSWorkspace.sessionDidResignActiveNotification)) { _ in store.lock() }
@@ -117,6 +118,16 @@ struct Gate: View {
                     pass = ""
                 }.disabled(pass.isEmpty)
             }
+            if s.restore == nil && PendingSave.pending(s.slot.folder) {
+                Text("上次保存中断。请先解锁核对当前库，若无法打开，可验证保存前的版本。").font(.caption).foregroundStyle(.orange)
+                Button("选择保存前的版本…") {
+                    pass = ""; again = ""
+                    do {
+                        s.restore = try PendingSave.checkpoint(s.slot.folder)
+                        s.browserTask = nil
+                    } catch { s.error = "保存前版本已变化，请手动选择其他加密备份。" }
+                }
+            }
             if s.restore == nil && canTouch {
                 Button("使用 Touch ID", systemImage: "touchid") { s.authenticate("", touch: true) }
             }
@@ -128,7 +139,7 @@ struct Gate: View {
                 if p.runModal() == .OK, s.generation == token { s.browserTask = nil; s.restore = p.url }
             }.buttonStyle(.link)
             if s.busy { ProgressView().controlSize(.small) }
-            Text("1.7.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("1.8.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:310).padding(30)
                 .background(.regularMaterial,in:RoundedRectangle(cornerRadius:24))
                 .shadow(color:.black.opacity(0.06),radius:18,y:9)
@@ -233,7 +244,7 @@ struct LibraryView: View {
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment:.leading, spacing:10) {
                     Button("从备份找回项目…",systemImage:"arrow.down.doc") { pickingBackup = true }
-                    Button("回收站与历史…",systemImage:"clock.arrow.circlepath") { recovering = true }
+                    Button("备份与恢复…",systemImage:"clock.arrow.circlepath") { recovering = true }
                     Button("手动同步…",systemImage:"arrow.triangle.2.circlepath") { syncSheet = true }
                     Button("导入账户 CSV…",systemImage:"square.and.arrow.down") { importing = true }
                     Button("导出加密备份…",systemImage:"externaldrive") { s.backup() }

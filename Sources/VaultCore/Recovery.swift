@@ -3,7 +3,7 @@ import CryptoKit
 import Darwin
 
 public struct Recovery {
-    public enum Area: String { case trash = "Trash", history = "History" }
+    public enum Area: String { case trash = "Trash", history = "History", automatic = "Automatic" }
     public struct Entry: Identifiable {
         public let id: URL
         public let date: Date
@@ -41,6 +41,15 @@ public struct Recovery {
         try Disk.checkedCopy(data,to:url)
         return try inspect(url,area)
     }
+    func writeAutomatic(_ data:Data) throws -> Entry {
+        try put(data,.automatic)
+    }
+    func expire(_ entry:Entry,matching digest:Data) throws {
+        guard entry.area == .automatic else { throw Failure.invalid }
+        let path = try validate(entry)
+        guard Data(SHA256.hash(data:try Disk.read(path))) == digest,
+              unlink(path.path) == 0 else { throw Failure.changed }
+    }
     public func checkpoint(_ snapshot: Data) throws -> Entry {
         guard try Box.getSalt(snapshot) == box.salt else { throw Failure.invalid }
         return try put(snapshot,.history)
@@ -58,7 +67,7 @@ public struct Recovery {
         let actual = Data(SHA256.hash(data:data))
         guard digest == nil || digest == actual else { throw Failure.changed }
         let records = try box.open(data)
-        guard entry.area == .history || records.count == 1 else { throw Failure.invalid }
+        guard entry.area != .trash || records.count == 1 else { throw Failure.invalid }
         return (records,actual)
     }
     public func purge(_ entry: Entry, matching digest: Data) throws {
