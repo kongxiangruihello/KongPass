@@ -43,3 +43,20 @@ public struct BrowserResults {
         return rows[max(0,min(rows.count-1,n + direction))].id
     }
 }
+
+extension BrowserResults {
+    public func clicked(_ id:UUID,selected:UUID?,marked:Set<UUID>,anchor:UUID?,
+                        command:Bool,shift:Bool) -> Set<UUID> {
+        guard let target = positions[id] else { return [] }
+        var ids = marked.count > 1 ? marked : Set([selected].compactMap { $0 })
+        if shift, let first = anchor ?? selected, let start = positions[first] {
+            let range = rows[min(start,target)...max(start,target)].map(\.id)
+            return command ? ids.union(range) : Set(range)
+        }
+        if command {
+            if !ids.insert(id).inserted { ids.remove(id) }
+            return ids
+        }
+        return [id]
+    }
+}

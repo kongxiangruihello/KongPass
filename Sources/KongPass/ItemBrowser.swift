@@ -3,19 +3,45 @@ import VaultCore
 
 struct ItemBrowser: View {
     @ObservedObject var s: Store
-    let rows: [Item]
+    let results: BrowserResults
+    private var rows:[Item] { results.rows }
     let query: String
     @Binding var selection: UUID?
     @Binding var marked: Set<UUID>
-    private var listSelection: Binding<Set<UUID>> {
-        Binding(get:{
-            if marked.count > 1 { return marked }
-            if let selection { return [selection] }
-            return []
-        },set:{ ids in
-            marked = ids
-            selection = ids.count == 1 ? ids.first : nil
-        })
+    @State private var anchor:UUID?
+    @State private var cursor:UUID?
+    @FocusState private var active:Bool
+    private func choose(_ id:UUID,flags:NSEvent.ModifierFlags) {
+        let extend = flags.contains(.shift)
+        let ids = results.clicked(id,selected:selection,marked:marked,anchor:marked.count > 1 ? anchor : selection,
+                                  command:flags.contains(.command),shift:extend)
+        if !extend { anchor = id } else if marked.count <= 1 { anchor = selection ?? id }
+        cursor = id
+        marked = ids.count > 1 ? ids : []
+        selection = ids.count == 1 ? ids.first : nil
+        active = true
+    }
+    private func row(_ item:Item) -> some View {
+        let chosen = selection == item.id || marked.contains(item.id)
+        return Button {
+            choose(item.id,flags:NSEvent.modifierFlags)
+        } label: {
+            HStack(spacing:10) {
+                SiteBadge(item:item,side:36)
+                title(item).layoutPriority(1)
+                Spacer(minLength:0)
+                HStack(spacing:4) { flags(item) }.font(.caption)
+                if chosen { Image(systemName:"checkmark.circle.fill").foregroundStyle(Ink.jade).accessibilityLabel("已选中") }
+            }.frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,10).padding(.vertical,10)
+             .background(chosen ? Ink.jade.opacity(0.14) : Color.clear,in:RoundedRectangle(cornerRadius:10))
+             .overlay(alignment:.leading) {
+                 if chosen { Capsule().fill(Ink.jade).frame(width:3,height:28).allowsHitTesting(false) }
+             }.contentShape(Rectangle())
+        }.buttonStyle(DeskButton()).focusable(false)
+         .contextMenu { actions(item) }
+         .onDrag { s.beginDrag(item.id,selection:marked) } preview: {
+             Label("移动项目",systemImage:"folder").padding(8)
+         }
     }
     let cards: Bool
     let timeline: String?
@@ -99,25 +125,30 @@ struct ItemBrowser: View {
                 }
             } else {
                 ScrollViewReader { proxy in
-                List(rows,selection:listSelection) { item in
-                    HStack {
-                        SiteBadge(item:item,side:36)
-                        title(item)
-                        Spacer()
-                        flags(item).font(.caption)
-                        if selection == item.id || marked.contains(item.id) {
-                            Image(systemName:"checkmark.circle.fill").font(.caption).accessibilityLabel("已选中")
-                        }
-                    }.padding(.vertical,9).contentShape(Rectangle()).tag(item.id)
-                    .listRowSeparator(.hidden)
-                    .contextMenu { actions(item) }
-                    .onDrag { s.beginDrag(item.id,selection:marked) } preview: {
-                        Label("移动项目",systemImage:"folder").padding(8)
-                    }
-                }.listStyle(.inset).scrollContentBackground(.hidden).background(Ink.page)
+                ScrollView {
+                    LazyVStack(spacing:3) {
+                        ForEach(rows) { item in row(item).id(item.id) }
+                    }.padding(7)
+                }.background(Ink.paper).focusable().focused($active).focusEffectDisabled()
+                .onKeyPress(.upArrow) { move(-1); return .handled }
+                .onKeyPress(.downArrow) { move(1); return .handled }
+                .onKeyPress(characters:CharacterSet(charactersIn:"a")) { key in
+                    guard key.modifiers == .command else { return .ignored }
+                    marked = Set(rows.map(\.id))
+                    selection = rows.count == 1 ? rows.first?.id : nil
+                    anchor = rows.first?.id
+                    return .handled
+                }
                 .onChange(of:selection,initial:true) { _,id in if let id { proxy.scrollTo(id) } }
+                .onChange(of:cursor) { _,id in if marked.count > 1, let id { proxy.scrollTo(id) } }
                 }
             }
+        }
+    }
+    private func move(_ direction:Int) {
+        let from = marked.count > 1 ? cursor : selection
+        if let id = results.step(from,direction:direction) {
+            choose(id,flags:NSEvent.modifierFlags.intersection(.shift))
         }
     }
 }

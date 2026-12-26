@@ -28,7 +28,7 @@ private struct ValueRow: View {
     var body: some View {
         HStack(spacing:12) {
             VStack(alignment:.leading,spacing:6) {
-                Text(verbatim:label).font(.caption.weight(.semibold)).foregroundStyle(Ink.jade)
+                Text(verbatim:label).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 Text(verbatim: secret && !revealed ? "••••••••••••" : value)
                     .font(.system(.body, design:secret ? .monospaced : .default))
                     .fixedSize(horizontal:false,vertical:true)
@@ -41,7 +41,7 @@ private struct ValueRow: View {
                     .help(revealed ? "隐藏" : "显示 15 秒")
             }
             Button("复制" + label, systemImage:"doc.on.doc") { store.copy(value) }.help("复制" + label)
-        }.labelStyle(.iconOnly).buttonStyle(.borderless).padding(14).background(Ink.paper)
+        }.labelStyle(.iconOnly).buttonStyle(.borderless).padding(.horizontal,16).padding(.vertical,13).background(Ink.paper)
         .task(id:revealed) {
             if revealed {
                 try? await Task.sleep(for:.seconds(15))
@@ -78,7 +78,7 @@ struct Detail: View {
         ScrollView {
             VStack(alignment:.leading,spacing:18) {
                 HStack(spacing:12) {
-                    SiteBadge(item:item,side:44)
+                    SiteBadge(item:item,side:48)
                     VStack(alignment:.leading,spacing:5) {
                         Text(verbatim:item.name).font(.system(.title2,design:.serif).weight(.semibold)).lineLimit(3)
                         Text(item.assetTitle == item.category ? item.assetTitle : item.assetTitle + "  ·  " + item.category).foregroundStyle(.secondary)
@@ -330,9 +330,9 @@ struct Editor: View {
 
 private extension View {
     func vaultHeading(_ tint:Color) -> some View {
-        padding(14).paperPanel(16)
+        padding(16).background(LinearGradient(colors:[tint.opacity(0.10),Ink.paper],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:16)).paperPanel(16)
             .overlay(alignment:.leading) {
-                Capsule().fill(tint).frame(width:3,height:30).allowsHitTesting(false)
+                Capsule().fill(tint).frame(width:3,height:38).allowsHitTesting(false)
             }
     }
 }

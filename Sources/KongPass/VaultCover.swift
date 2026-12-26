@@ -9,16 +9,18 @@ enum Ink {
                            blue:CGFloat(value & 255)/255,alpha:1)
         }))
     }
-    static let page = pair(0xF7F6F1,0x141C28)
-    static let paper = pair(0xFFFEFA,0x202C3A)
-    static let rail = pair(0xEBEFEE,0x182331)
+    static let page = pair(0xF5F6F9,0x141923)
+    static let paper = pair(0xFFFFFF,0x202937)
+    static let rail = pair(0xE9EEF6,0x192231)
     static let type = pair(0x223553,0xE1E9F5)
-    static let jade = pair(0x146961,0x78D6C5)
+    static let jade = pair(0x1857B9,0x8FBFFF)
     static let brass = pair(0x906219,0xF2C980)
-    static let rule = type.opacity(0.15)
+    static let blueTile = LinearGradient(colors:[Color(red:0.055,green:0.48,blue:1),
+        Color(red:0.045,green:0.20,blue:0.85)],startPoint:.topLeading,endPoint:.bottomTrailing)
+    static let rule = type.opacity(0.13)
     static let gold = Color(red:0.96,green:0.82,blue:0.55)
     static let cover = LinearGradient(colors:[Color(red:0.08,green:0.13,blue:0.24),
-        Color(red:0.14,green:0.23,blue:0.35),Color(red:0.08,green:0.33,blue:0.34)],
+        Color(red:0.14,green:0.23,blue:0.35),Color(red:0.12,green:0.30,blue:0.55)],
         startPoint:.topLeading,endPoint:.bottomTrailing)
     static let heading = Font.system(size:17,weight:.semibold,design:.serif)
 }
@@ -72,6 +74,49 @@ struct Dial: View {
     }
 }
 
+struct KeyTile:View {
+    let side:CGFloat
+    var body:some View {
+        Image(systemName:"key.fill").font(.system(size:side*0.56,weight:.bold))
+            .foregroundStyle(.white).frame(width:side,height:side)
+            .background(Ink.blueTile,in:RoundedRectangle(cornerRadius:side*0.26))
+            .accessibilityHidden(true)
+    }
+}
+
+struct DeskButton:ButtonStyle {
+    func makeBody(configuration:Configuration) -> some View {
+        Surface(label:configuration.label,pressed:configuration.isPressed)
+    }
+    private struct Surface:View {
+        let label:ButtonStyleConfiguration.Label
+        let pressed:Bool
+        @State private var hover = false
+        var body:some View {
+            label.overlay(RoundedRectangle(cornerRadius:10).fill(Ink.jade.opacity(pressed ? 0.16 : hover ? 0.065 : 0))
+                .allowsHitTesting(false)).onHover { hover = $0 }
+        }
+    }
+}
+
+private struct Contours:Shape {
+    func path(in rect:CGRect) -> Path {
+        var p = Path()
+        let w = rect.width, h = rect.height
+        for n in 0..<20 {
+            let f = CGFloat(n)/19
+            p.move(to:CGPoint(x:0,y:h*(0.78+0.31*f)))
+            p.addCurve(to:CGPoint(x:w*0.61,y:h*(0.72+0.25*f)),
+                       control1:CGPoint(x:w*0.24,y:h*(1.1+0.16*f)),
+                       control2:CGPoint(x:w*0.41,y:h*(0.47+0.55*f)))
+            p.addCurve(to:CGPoint(x:w,y:h*(0.37+0.54*f)),
+                       control1:CGPoint(x:w*0.78,y:h*(0.96+0.28*f)),
+                       control2:CGPoint(x:w*0.84,y:h*(0.32+0.46*f)))
+        }
+        return p
+    }
+}
+
 struct VaultCover: View {
     let name:String
     var expanded = false
@@ -86,9 +131,14 @@ struct VaultCover: View {
                 Label(expanded ? name : "本机加密存储",systemImage:"lock.fill")
                     .font(.callout).lineLimit(2).foregroundStyle(.white.opacity(0.93))
             }.frame(maxWidth:.infinity,alignment:.leading).layoutPriority(1)
-            Dial().frame(width:expanded ? 126 : 92,height:expanded ? 126 : 92)
+            Dial().frame(width:expanded ? 124 : 84,height:expanded ? 124 : 84)
         }.padding(expanded ? 26 : 21).foregroundStyle(.white)
-            .background(Ink.cover,in:RoundedRectangle(cornerRadius:18))
+            .background {
+                ZStack {
+                    Ink.cover
+                    Contours().stroke(Ink.gold.opacity(0.26),lineWidth:0.65)
+                }.clipShape(RoundedRectangle(cornerRadius:18)).allowsHitTesting(false)
+            }
             .overlay(RoundedRectangle(cornerRadius:13).strokeBorder(Ink.gold.opacity(0.45)).padding(6).allowsHitTesting(false))
     }
 }
@@ -98,8 +148,8 @@ struct DeskTitle: View {
     let symbol:String
     var body: some View {
         HStack(spacing:10) {
-            Image(systemName:symbol).foregroundStyle(Ink.jade).frame(width:31,height:31)
-                .background(Ink.jade.opacity(0.10),in:RoundedRectangle(cornerRadius:9))
+            Image(systemName:symbol).foregroundStyle(.white).frame(width:31,height:31)
+                .background(Ink.blueTile,in:RoundedRectangle(cornerRadius:9))
             Text(title).font(Ink.heading).foregroundStyle(Ink.type)
             Spacer(minLength:4)
             Text("KONGPASS").tracking(2).font(.caption2.weight(.semibold)).foregroundStyle(Ink.brass)

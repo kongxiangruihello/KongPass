@@ -52,3 +52,18 @@ final class HomeTests: XCTestCase {
         XCTAssertTrue(c.alternatives(accounts[3]).isEmpty)
     }
 }
+
+extension HomeTests {
+    func testRowClickAndRange() {
+        let records = (0...4).map { _ in login("same name") }
+        let results = BrowserResults(records)
+        let ids = records.map(\.id)
+        let many = results.clicked(ids[3],selected:ids[1],marked:[],anchor:nil,command:false,shift:true)
+        XCTAssertEqual(many,Set(ids[1...3]))
+        let single = results.clicked(ids[2],selected:nil,marked:many,anchor:ids[1],command:false,shift:false)
+        XCTAssertEqual(single,[ids[2]])
+        XCTAssertEqual(results.selected(single.first)?.id,ids[2])
+        XCTAssertEqual(results.clicked(ids[4],selected:ids[2],marked:[],anchor:nil,command:true,shift:false),[ids[2],ids[4]])
+        XCTAssertTrue(results.clicked(ids[2],selected:ids[2],marked:[],anchor:nil,command:true,shift:false).isEmpty)
+    }
+}

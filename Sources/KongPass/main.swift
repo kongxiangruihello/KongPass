@@ -107,10 +107,11 @@ struct Gate: View {
     var body: some View {
         GeometryReader { bounds in
         ScrollView {
-        HStack(spacing:44) {
+        HStack(spacing:32) {
             WelcomePanel(s:s)
             VStack(spacing:13) {
-            Image(systemName:"lock.shield.fill").font(.system(size:28)).foregroundStyle(Ink.jade)
+            DeskTitle(title:creating ? "创建保险箱" : s.restore == nil ? "身份验证" : "恢复备份",symbol:"lock.shield.fill")
+            Divider()
             VaultMenu(s:s)
             if let action = s.browserTask, action.valid() {
                 Text("解锁后核对浏览器请求 · " + action.site.origin).font(.callout).foregroundStyle(.teal)
@@ -124,7 +125,7 @@ struct Gate: View {
             }
             Button(s.restore != nil ? "验证并恢复" : creating ? "创建保险箱" : "解锁") {
                 if s.restore != nil && s.exists { confirm = true } else { submit() }
-            }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+            }.buttonStyle(.borderedProminent).tint(Ink.jade).keyboardShortcut(.defaultAction)
                 .disabled(pass.isEmpty || (creating && (pass.count < 12 || !pass.utf8.elementsEqual(again.utf8))))
             if s.restore != nil {
                 Button("仅验证备份，不写入") {
@@ -166,7 +167,7 @@ struct Gate: View {
                 }.buttonStyle(.link)
             }
             if s.busy { ProgressView().controlSize(.small) }
-            Text("3.1.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("3.2.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:316).padding(26)
                 .paperPanel(20)
                 .shadow(color:.black.opacity(0.07),radius:18,y:8)
@@ -280,19 +281,31 @@ struct LibraryView: View {
                 }
             }
             .listStyle(.sidebar)
+            .safeAreaInset(edge:.top,spacing:0) {
+                HStack(spacing:9) {
+                    KeyTile(side:31)
+                    Text("孔钥").font(Ink.heading).foregroundStyle(Ink.type)
+                    Spacer()
+                    Button("首页",systemImage:"house") { marked.removeAll(); selected = nil; filter = "*"; query = "" }
+                        .buttonStyle(.plain).labelStyle(.iconOnly).help("保险箱概览 ⌘0")
+                }.padding(13).background(Ink.rail).overlay(alignment:.bottom) { Divider() }
+            }
             .scrollContentBackground(.hidden)
             .background(Ink.rail)
             .safeAreaInset(edge: .bottom,spacing:0) {
                 VStack(alignment:.leading, spacing:10) {
-                    Button("从备份找回项目…",systemImage:"arrow.down.doc") { pickingBackup = true }
+                    Menu("备份与导入",systemImage:"externaldrive") {
+                        Button("导出加密备份…") { s.backup() }
+                        Button("从备份找回项目…") { pickingBackup = true }
+                        Button("备份与恢复…") { recovering = true }
+                        Divider()
+                        Button("导入账户 CSV…") { importing = true }
+                    }.menuStyle(.borderlessButton)
                     Button("保险箱健康…",systemImage:"heart.text.square") { health = true }
-                    Button("备份与恢复…",systemImage:"clock.arrow.circlepath") { recovering = true }
                     Button(action:{ syncSheet = true }) {
                         Label(s.syncing ? "正在同步…" : s.syncHint.isEmpty ? "文件夹同步…" : s.syncHint,systemImage:s.syncHint.isEmpty ? "arrow.triangle.2.circlepath" : "exclamationmark.circle.fill")
                             .foregroundStyle(s.syncHint.isEmpty ? Ink.type : Ink.brass)
                     }.disabled(s.syncing)
-                    Button("导入账户 CSV…",systemImage:"square.and.arrow.down") { importing = true }
-                    Button("导出加密备份…",systemImage:"externaldrive") { s.backup() }
                     SettingsLink { Label("偏好设置", systemImage:"gearshape") }
                     Text("闲置 \(Privacy.timeout(minutes)) 分钟自动锁定").font(.caption).foregroundStyle(.secondary)
                 }.buttonStyle(.plain).font(.callout).padding(13)
@@ -315,7 +328,7 @@ struct LibraryView: View {
                     Button("取消") { marked.removeAll(); selected = nil }
                 }.controlSize(.small).padding(8)
             }
-            ItemBrowser(s:s,rows:rows,query:query,selection:$selected,marked:$marked,cards:cards,timeline:timeline ? filter : nil,edit:{ draft = $0 },favorite:{ item in
+            ItemBrowser(s:s,results:results,query:query,selection:$selected,marked:$marked,cards:cards,timeline:timeline ? filter : nil,edit:{ draft = $0 },favorite:{ item in
                 var changed = item
                 changed.star.toggle()
                 _ = update(changed)

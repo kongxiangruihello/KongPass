@@ -10,23 +10,41 @@ struct Preferences: View {
     @AppStorage("quickKey") private var shortcut = 0
     @State private var conflict = false
     @State private var tab = 0
+    private func section(_ n:Int,_ title:String,_ icon:String) -> some View {
+        Button { tab = n } label: {
+            HStack {
+                Image(systemName:icon).frame(width:20)
+                Text(title)
+                Spacer(minLength:0)
+            }.font(.body.weight(tab == n ? .semibold : .regular)).padding(10)
+             .foregroundStyle(tab == n ? Ink.jade : Ink.type)
+             .background(tab == n ? Ink.paper : Color.clear,in:RoundedRectangle(cornerRadius:10))
+             .contentShape(Rectangle())
+        }.buttonStyle(DeskButton()).accessibilityAddTraits(tab == n ? .isSelected : [])
+    }
     var body: some View {
-        VStack(spacing:0) {
-            VStack(spacing:14) {
-                DeskTitle(title:"偏好设置",symbol:"slider.horizontal.3")
-                Picker("设置分类",selection:$tab) {
-                    Text("安全与隐私").tag(0)
-                    Text("浏览器与快捷键").tag(1)
-                    Text("软件更新").tag(2)
-                }.pickerStyle(.segmented).labelsHidden()
-            }.padding(20).background(Ink.rail)
+        HStack(spacing:0) {
+            VStack(alignment:.leading,spacing:6) {
+                KeyTile(side:38)
+                Text("孔钥设置").font(Ink.heading).foregroundStyle(Ink.type).padding(.bottom,18)
+                section(0,"安全与隐私","lock.shield")
+                section(1,"浏览器与快捷键","keyboard")
+                section(2,"软件更新","arrow.triangle.2.circlepath")
+                Spacer()
+                Text("KONGPASS  " + Updates.current).tracking(1).font(.caption2).foregroundStyle(.secondary)
+            }.padding(15).frame(width:190).background(Ink.rail)
             Divider()
-            Form {
-                if tab == 0 { protection }
-                else if tab == 1 { connections }
-                else { software }
-            }.formStyle(.grouped).scrollContentBackground(.hidden).id(tab)
-        }.background(Ink.page).tint(Ink.jade).frame(width:560,height:610)
+            VStack(spacing:0) {
+                DeskTitle(title:["安全与隐私","浏览器与快捷键","软件更新"][tab],symbol:["lock.shield","keyboard","arrow.down.circle"][tab])
+                    .padding(18)
+                Divider()
+                Form {
+                    if tab == 0 { protection }
+                    else if tab == 1 { connections }
+                    else { software }
+                }.formStyle(.grouped).scrollContentBackground(.hidden).id(tab)
+            }
+        }.background(Ink.page).tint(Ink.jade).frame(width:752,height:610)
     }
     @ViewBuilder private var protection: some View {
             Section {

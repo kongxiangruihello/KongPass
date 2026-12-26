@@ -75,9 +75,9 @@ struct FrequentGrid: View {
                                 Image(systemName:item.isPinned ? "pin.fill" : item.star ? "star.fill" : "clock")
                                     .font(.caption2).foregroundStyle(item.star && !item.isPinned ? Ink.brass : Ink.jade)
                             }.padding(11).paperPanel(12)
-                                .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(Color.secondary.opacity(0.2)))
+
                                 .contentShape(Rectangle())
-                        }.buttonStyle(.plain).help("查看账户详情")
+                        }.buttonStyle(DeskButton()).help("查看账户详情")
                     }
                 }
             }

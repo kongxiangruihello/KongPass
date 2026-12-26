@@ -122,14 +122,14 @@ struct Tray: View {
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
             HStack {
-                Image(systemName:"lock.shield.fill").font(.largeTitle).foregroundStyle(.teal)
+                KeyTile(side:37)
                 VStack(alignment:.leading) {
                     Text("孔钥").font(.system(.title2,design:.serif).bold())
                     Text(s.box == nil ? "已锁定" : s.slot.name).lineLimit(1).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button(s.box == nil ? "打开并解锁" : "打开保险箱") { show("vault") }
-            }.padding(12).background(.teal.opacity(0.1),in:RoundedRectangle(cornerRadius:12))
+            }.padding(12).paperPanel(12)
             Button {
                 show("quick")
             } label: {
@@ -138,7 +138,7 @@ struct Tray: View {
                     Spacer()
                     if s.shortcutReady { Text(Shortcut.label(shortcut)).monospaced() }
                 }
-            }.buttonStyle(.borderedProminent).tint(.teal)
+            }.buttonStyle(.borderedProminent).tint(Ink.jade)
             if s.box != nil {
                 TextField("查找并打开项目",text:$search).textFieldStyle(.roundedBorder)
                 if search.isEmpty {
@@ -169,7 +169,7 @@ struct Tray: View {
                 Spacer()
                 Button("退出孔钥") { s.lock(); NSApp.terminate(nil) }
             }.buttonStyle(.plain).foregroundStyle(.secondary)
-        }.padding(15).frame(width:320).onAppear { s.tick() }
+        }.padding(15).frame(width:340).background(Ink.page).onAppear { s.tick() }
         .onDisappear { search = "" }
         .onChange(of:s.generation) { search = "" }
     }
@@ -263,7 +263,7 @@ struct Quick: View {
         VStack(spacing:10) {
             if let web {
                 HStack {
-                    Label(web.site.origin,systemImage:"globe").font(.headline)
+                    Label(web.site.origin,systemImage:"globe").font(.headline).lineLimit(1).truncationMode(.middle)
                     Spacer()
                     Button("关闭") { close() }
                 }
@@ -300,13 +300,14 @@ struct Quick: View {
                     Button("查看详情") { if let current { inspect(current.id) } }.disabled(current == nil)
                 }.font(.caption).foregroundStyle(.secondary)
                 Divider()
-                controls(current)
+                controls(current).frame(maxWidth:.infinity).padding(.vertical,8).background(Ink.rail,in:RoundedRectangle(cornerRadius:10))
                 ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing:8) {
                         ForEach(results.prefix(40)) { i in
                             HStack {
                                 SiteBadge(item:i,side:34)
+                                if let web { Text(Site(i.site,saved:true) == web.site ? "主站" : "关联").font(.caption).foregroundStyle(Ink.jade) }
                                 VStack(alignment:.leading) {
                                     HitLabel(value:i.name,query:query).font(.headline)
                                     HitLabel(value:i.login.isEmpty ? i.assetTitle : i.login,query:query).foregroundStyle(.secondary)
@@ -318,7 +319,7 @@ struct Quick: View {
                                 Button("查看",systemImage:"arrow.up.right.square") {
                                     inspect(i.id)
                                 }.labelStyle(.iconOnly)
-                            }.padding(9).background(current?.id == i.id ? Ink.jade.opacity(0.12) : Ink.paper,in:RoundedRectangle(cornerRadius:10))
+                            }.padding(10).background(current?.id == i.id ? Ink.jade.opacity(0.12) : Ink.paper,in:RoundedRectangle(cornerRadius:10))
                             .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(current?.id == i.id ? Ink.jade : Ink.rule).allowsHitTesting(false)).contentShape(Rectangle()).onTapGesture { selected = i.id }.id(i.id)
                         }
                         if results.count > 40 { Text("仅显示前 40 项，请缩小搜索范围").foregroundStyle(.secondary) }

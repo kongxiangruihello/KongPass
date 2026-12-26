@@ -19,7 +19,7 @@ struct Overview: View {
         Button { filter(key) } label: {
             VStack(alignment:.leading,spacing:8) {
                 HStack {
-                    Image(systemName:icon).foregroundStyle(tint)
+                    Image(systemName:icon).foregroundStyle(tint).frame(width:26,height:26).background(tint.opacity(0.10),in:Circle())
                     Spacer()
                     Image(systemName:"arrow.up.right").font(.caption2).foregroundStyle(.secondary)
                 }
@@ -27,8 +27,8 @@ struct Overview: View {
                 Text(title).font(.callout).foregroundStyle(.secondary)
             }.frame(maxWidth:.infinity,alignment:.leading).padding(14)
              .paperPanel()
-             .overlay(alignment:.leading) { Capsule().fill(tint).frame(width:3,height:24) }
-        }.buttonStyle(.plain)
+
+        }.buttonStyle(DeskButton())
     }
     @ViewBuilder private func module(_ block:HomeBlock) -> some View {
         switch block {
@@ -106,7 +106,7 @@ struct Overview: View {
                 ViewThatFits(in:.horizontal) {
                     actions.fixedSize(horizontal:true,vertical:false)
                     actions.labelStyle(.iconOnly)
-                }.popover(isPresented:$customizing) { HomePanel(order:$order,hidden:$hidden) }
+                }.padding(11).paperPanel(12).popover(isPresented:$customizing) { HomePanel(order:$order,hidden:$hidden) }
                 ForEach(HomeBlock.ordered(order),id:\.rawValue) { block in
                     if !hidden.split(separator:",").contains(Substring(block.rawValue)) { module(block) }
                 }
@@ -165,6 +165,6 @@ struct SearchHeader: View {
                 }.labelStyle(.titleOnly).menuStyle(.borderlessButton).fixedSize()
                 }
             }.font(.callout).labelStyle(.iconOnly).buttonStyle(.plain)
-        }.padding(12).background(Ink.rail.opacity(0.65))
+        }.padding(12).background(Ink.page)
     }
 }
