@@ -6,6 +6,7 @@ struct ItemBrowser: View {
     let rows: [Item]
     @Binding var selection: UUID?
     let cards: Bool
+    let timeline: String?
     let edit: (Item) -> Void
     let favorite: (Item) -> Void
     let remove: (Item) -> Void
@@ -39,6 +40,9 @@ struct ItemBrowser: View {
             Text(verbatim:item.name).font(.headline)
             Text(verbatim:item.login.isEmpty ? item.info.type.title + " · " + item.category : item.login)
                 .font(.callout).foregroundStyle(.secondary)
+            if let timeline, let date = timeline == "added" ? item.info.addedAt : item.info.modifiedAt {
+                Text(date,format:.dateTime.year().month().day().hour().minute()).font(.caption).foregroundStyle(.teal)
+            }
         }.lineLimit(1)
     }
     private func card(_ item: Item) -> some View {
@@ -61,11 +65,12 @@ struct ItemBrowser: View {
             .overlay(shape.strokeBorder(active ? tint : Color.secondary.opacity(scheme == .dark ? 0.35 : 0.19),lineWidth:active ? 2 : 1))
             .contentShape(shape)
         }.buttonStyle(.plain).contextMenu { actions(item) }
+        .onDrag { s.beginDrag(item.id) } preview: { Label("移动项目",systemImage:"folder").padding(8) }
     }
     var body: some View {
         Group {
             if rows.isEmpty {
-                ContentUnavailableView("没有匹配的项目",systemImage:"magnifyingglass")
+                ContentUnavailableView("没有匹配的项目",systemImage:"magnifyingglass",description:timeline == nil ? nil : Text("仅显示已记录日期的最新 50 项。旧项目可在全部项目中查找。"))
             } else if cards {
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -82,8 +87,9 @@ struct ItemBrowser: View {
                         title(item)
                         Spacer()
                         flags(item)
-                    }.padding(.vertical,5).contentShape(Rectangle()).tag(item.id)
+                    }.padding(.vertical,8).contentShape(Rectangle()).tag(item.id)
                     .contextMenu { actions(item) }
+        .onDrag { s.beginDrag(item.id) } preview: { Label("移动项目",systemImage:"folder").padding(8) }
                 }
             }
         }

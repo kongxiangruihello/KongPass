@@ -39,7 +39,7 @@ struct KongPass: App {
         Window("快速访问",id:"quick") {
             Quick(s:store)
         }.windowResizability(.contentSize).defaultPosition(.center).windowLevel(.floating)
-        MenuBarExtra("KongPass",systemImage:"lock.shield") { Tray(s:store) }
+        MenuBarExtra("KongPass",systemImage:"lock.shield") { Tray(s:store) }.menuBarExtraStyle(.window)
         Settings { Preferences(s: store, updates: updates) }
     }
 }
@@ -128,7 +128,7 @@ struct Gate: View {
                 if p.runModal() == .OK, s.generation == token { s.browserTask = nil; s.restore = p.url }
             }.buttonStyle(.link)
             if s.busy { ProgressView().controlSize(.small) }
-            Text("1.4.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("1.5.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:310).padding(30)
                 .background(.regularMaterial,in:RoundedRectangle(cornerRadius:24))
                 .shadow(color:.black.opacity(0.06),radius:18,y:9)
@@ -189,7 +189,9 @@ struct LibraryView: View {
         return s.save(list)
     }
     var body: some View {
-        let rows = order.sorted(s.catalog.results(query,filter:filter,favorites:favoritesFirst,recent:s.recent.ids),favorites:favoritesFirst)
+        let timeline = filter == "added" || filter == "modified"
+        let matches = s.catalog.results(query,filter:filter,favorites:favoritesFirst,recent:s.recent.ids)
+        let rows = timeline ? matches : order.sorted(matches,favorites:favoritesFirst)
         NavigationSplitView {
             List(selection: $filter) {
                 Section {
@@ -200,8 +202,15 @@ struct LibraryView: View {
                 Section("浏览") {
                     Label("全部项目",systemImage:"square.grid.2x2").badge(s.items.count).tag("*")
                     Label("最近使用",systemImage:"clock").tag("recent")
+                    Label("最近添加",systemImage:"calendar.badge.plus").badge(s.catalog.counts["added",default:0]).tag("added")
+                    Label("最近修改",systemImage:"pencil.circle").badge(s.catalog.counts["modified",default:0]).tag("modified")
                     Label("重复账户",systemImage:"square.on.square").badge(s.catalog.duplicates.count).tag("duplicates")
                     Label("收藏",systemImage:"star").badge(s.catalog.counts["+",default:0]).tag("+")
+                }
+                Section("分类") {
+                    ForEach(categories,id: \.self) { name in
+                        FolderRow(s:s,name:name) { sourceCategory = name; moving = true }.tag("c:" + name)
+                    }
                 }
                 SecuritySection(audit:s.audit)
                 Section("类型") {
@@ -212,12 +221,6 @@ struct LibraryView: View {
                 if !tags.isEmpty {
                     Section("标签") {
                         ForEach(tags,id: \.self) { t in Label { Text(verbatim:t) } icon: { Image(systemName:"tag.fill").foregroundStyle(accent(t)) }.badge(s.catalog.counts["t:" + t,default:0]).tag("t:" + t) }
-                    }
-                }
-                Section("分类") {
-                    ForEach(categories,id: \.self) { name in
-                        Label(name,systemImage:"folder").badge(s.catalog.counts["c:" + name,default:0]).tag("c:" + name)
-                            .contextMenu { Button("批量更改分类…") { sourceCategory = name; moving = true }.disabled(s.catalog.counts["c:" + name,default:0] == 0) }
                     }
                 }
             }
@@ -231,18 +234,18 @@ struct LibraryView: View {
                     SettingsLink { Label("偏好设置", systemImage:"gearshape") }
                     Text("闲置 \(Privacy.timeout(minutes)) 分钟自动锁定").font(.caption).foregroundStyle(.secondary)
                 }.buttonStyle(.plain).padding()
-            }.navigationSplitViewColumnWidth(min: 174, ideal: 204, max: 340)
+            }.navigationSplitViewColumnWidth(min: 184, ideal: 216, max: 340)
         } content: {
             VStack(spacing:0) {
-            SearchHeader(order:$order,text:$query,favorites:$favoritesFirst,cards:$cards,count:rows.count)
+            SearchHeader(order:$order,text:$query,favorites:$favoritesFirst,cards:$cards,count:rows.count,timeline:timeline)
             Divider()
-            ItemBrowser(s:s,rows:rows,selection:$selected,cards:cards,edit:{ draft = $0 },favorite:{ item in
+            ItemBrowser(s:s,rows:rows,selection:$selected,cards:cards,timeline:timeline ? filter : nil,edit:{ draft = $0 },favorite:{ item in
                 var changed = item
                 changed.star.toggle()
                 _ = update(changed)
             },remove:{ deleting = $0 })
             }
-            .navigationSplitViewColumnWidth(min:240,ideal:cards ? 396 : 302,max:820)
+            .navigationSplitViewColumnWidth(min:240,ideal:cards ? 410 : 326,max:820)
         } detail: {
             if let i = rows.first(where: { $0.id == selected }) {
                 Detail(s:s, item:i, edit:{ draft = i }, favorite:{

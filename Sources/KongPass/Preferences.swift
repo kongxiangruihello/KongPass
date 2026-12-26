@@ -7,6 +7,8 @@ struct Preferences: View {
     @AppStorage("automaticUpdates") private var automatic = false
     @AppStorage("idleMinutes") private var minutes = 5
     @AppStorage("clearSeconds") private var seconds = 30
+    @AppStorage("quickKey") private var shortcut = 0
+    @State private var conflict = false
     var body: some View {
         Form {
             Section {
@@ -35,7 +37,16 @@ struct Preferences: View {
             footer: { Text("锁定时立即清理本应用复制的内容。之后复制的其他内容会保留。") }
             BrowserSettings()
             Section {
-                LabeledContent("快速访问",value:s.shortcutReady ? "⇧⌘ 空格" : "快捷键不可用，请使用菜单栏")
+                Picker("全局快速访问",selection:Binding(get:{ shortcut },set:{ n in
+                    conflict = !Shortcut.shared.change(n)
+                    if !conflict { s.shortcutReady = true; shortcut = n }
+                })) {
+                    ForEach(Shortcut.labels.indices,id:\.self) { n in Text(Shortcut.labels[n]).tag(n) }
+                }
+                if conflict { Text("无法注册该组合，原设置已保留。").foregroundStyle(.orange) }
+                if !s.shortcutReady { Text("快捷键不可用，请更换组合或使用菜单栏。") }
+            } header: { Label("快捷键",systemImage:"keyboard") }
+            Section {
                 LabeledContent("当前版本",value:Updates.current)
                 Toggle("每天首次启动时检查更新",isOn:$automatic)
                 Button("检查更新…") { updates.check(s) }.disabled(updates.busy || s.busy)

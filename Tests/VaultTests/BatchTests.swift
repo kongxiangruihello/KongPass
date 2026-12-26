@@ -76,6 +76,8 @@ final class BatchTests: XCTestCase {
         XCTAssertNotEqual(result[0].id,result[1].id)
         XCTAssertEqual(result[1].info.files,item.info.files)
         XCTAssertEqual(result[1].password,item.password)
+        XCTAssertNotNil(result[1].info.addedAt)
+        XCTAssertNil(result[1].info.modifiedAt)
         XCTAssertThrowsError(try plan.commit())
         XCTAssertEqual(try Disk.read(a.file),source)
         let archive = Recovery(root:b.folder,box:key)

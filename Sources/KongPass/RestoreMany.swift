@@ -56,7 +56,7 @@ struct RestoreMany: View {
                 }
                 next.append(item)
             }
-            guard chosen.count == ids.count, s.save(next) else { s.error = ""; throw Failure.changed }
+            guard chosen.count == ids.count, s.save(next,restoring:true) else { s.error = ""; throw Failure.changed }
             var remaining = 0
             for row in chosen {
                 do { try archive.purge(row.entry,matching:row.digest) } catch { remaining += 1 }

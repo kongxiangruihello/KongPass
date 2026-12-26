@@ -82,7 +82,7 @@ struct WelcomePanel: View {
                 Label("导出加密备份并在锁定页验证",systemImage:"3.circle")
             } else {
                 Label("选择要解锁的保险箱",systemImage:"square.stack.3d.up")
-                Label("快速访问    ⇧ ⌘ 空格",systemImage:"bolt")
+                Label("快速访问    " + (s.shortcutReady ? Shortcut.label(UserDefaults.standard.integer(forKey:"quickKey")) : "菜单栏"),systemImage:"bolt")
                 Label("立即锁定    ⌘ L",systemImage:"lock")
             }
             Text("保险箱名称在锁定时可见。忘记主密码无法重置。").font(.callout).foregroundStyle(.secondary)

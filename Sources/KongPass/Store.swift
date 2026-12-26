@@ -90,7 +90,33 @@ import VaultCore
         }
         if box != nil && Privacy.expired(last:last,now:ProcessInfo.processInfo.systemUptime,minutes:idleMinutes) { lock() }
     }
+    private var drag: (token:String, id:UUID, deadline:TimeInterval)?
+    func beginDrag(_ id:UUID) -> NSItemProvider {
+        let token = UUID().uuidString
+        drag = (token,id,ProcessInfo.processInfo.systemUptime + 30)
+        return NSItemProvider(object:token as NSString)
+    }
+    func moveDragged(_ tokens:[String], to category:String) -> Bool {
+        tick()
+        guard let pending = drag, tokens == [pending.token] else { return false }
+        drag = nil
+        guard pending.deadline >= ProcessInfo.processInfo.systemUptime, box != nil,
+              !busy, !syncing, !updating, catalog.categories.contains(category),
+              let index = items.firstIndex(where:{ $0.id == pending.id }),
+              items[index].category != category else { return false }
+        var next = items
+        next[index].category = category
+        guard save(next) else { return false }
+        message("已移入所选分类")
+        return true
+    }
+    func styleKey(_ name:String) -> String {
+        guard let box else { return "locked" }
+        let tag = HMAC<SHA256>.authenticationCode(for:Data(("KongPass.category.v1/" + name).utf8),using:box.key)
+        return "folder." + Data(tag).base64EncodedString()
+    }
     func lock() {
+        drag = nil
         operation = UUID()
         gateNotice = ""
         box = nil
@@ -222,9 +248,10 @@ import VaultCore
             return false
         }
     }
-    func save(_ list: [Item]) -> Bool {
+    func save(_ proposed: [Item], restoring: Bool = false) -> Bool {
         guard !busy, !syncing, let box, let snapshot else { return false }
         do {
+            let list = restoring ? proposed : catalog.stamped(proposed)
             let data = try box.seal(list)
             let archive = Recovery(root:base,box:box)
             guard try Disk.read(file) == snapshot else { throw Failure.changed }

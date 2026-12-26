@@ -72,6 +72,24 @@ struct Detail: View {
                     Button("编辑",action:edit).keyboardShortcut("e")
                 }
                 .padding(14).background(kind.tint.opacity(0.07),in:RoundedRectangle(cornerRadius:16))
+                if !item.login.isEmpty || !item.password.isEmpty || OTP(item.info.seed ?? "") != nil {
+                    HStack(spacing:10) {
+                        Text("复制").font(.caption).foregroundStyle(.secondary)
+                        if !item.login.isEmpty {
+                            Button("用户名",systemImage:"person") { s.visit(item.id); s.copy(item.login) }
+                        }
+                        if !item.password.isEmpty {
+                            Button("密码",systemImage:"key") { s.visit(item.id); s.copy(item.password) }
+                        }
+                        if let code = OTP(item.info.seed ?? "") {
+                            Button("验证码",systemImage:"timer") { s.visit(item.id); s.copy(code.code()) }
+                        }
+                    }.buttonStyle(.bordered).tint(kind.tint).controlSize(.small)
+                }
+                if let date = item.info.modifiedAt ?? item.info.addedAt {
+                    Text((item.info.modifiedAt == nil ? "添加于 " : "修改于 ") + date.formatted(date:.abbreviated,time:.shortened))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 if s.catalog.duplicates.contains(item.id) { MergePanel(s:s,item:item) }
                 Issues(s:s,item:item,edit:edit)
                 if !item.info.tags.isEmpty {

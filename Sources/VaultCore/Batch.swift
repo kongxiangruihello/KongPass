@@ -39,9 +39,12 @@ public struct TransferPlan {
         let bytes = try Disk.read(target.file)
         let key = try Box.derive(password,salt:Box.getSalt(bytes))
         let existing = try key.open(bytes)
+        let now = Date()
         let copies = items.map { item -> Item in
             var copy = item
             copy.id = UUID()
+            copy.info.addedAt = now
+            copy.info.modifiedAt = nil
             return copy
         }
         let sealed = try key.seal(existing + copies)

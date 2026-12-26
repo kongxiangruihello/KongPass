@@ -65,6 +65,7 @@ struct SearchHeader: View {
     @Binding var favorites: Bool
     @Binding var cards: Bool
     let count: Int
+    let timeline: Bool
     @FocusState private var focused: Bool
     var body: some View {
         VStack(spacing:10) {
@@ -95,12 +96,16 @@ struct SearchHeader: View {
                     .keyboardShortcut("2").help("卡片 ⌘2").foregroundStyle(cards ? Color.teal : Color.secondary)
                 Text("\(count) 项").foregroundStyle(.secondary).monospacedDigit()
                 Spacer()
+                if timeline {
+                    Text("最新 50 项").foregroundStyle(.secondary).help("按时间倒序，仅含有日期的项目")
+                } else {
                 Menu(favorites ? "收藏优先" : order.rawValue) {
                     Picker("排序",selection:$order) {
                         ForEach(AccountOrder.allCases,id:\.self) { mode in Text(mode.rawValue).tag(mode) }
                     }
                     Toggle("收藏优先",isOn:$favorites)
                 }.labelStyle(.titleOnly).menuStyle(.borderlessButton).fixedSize()
+                }
             }.font(.callout).labelStyle(.iconOnly).buttonStyle(.plain)
         }.padding(12)
     }

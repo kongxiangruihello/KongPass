@@ -47,7 +47,7 @@ struct RecoveryView: View {
             else if let item = old.first(where:{ $0.id == target }) {
                 next = Recovery.insert(item,into:s.items)
             } else { return }
-            guard s.save(next) else { problem = s.error; s.error = ""; return }
+            guard s.save(next,restoring:true) else { problem = s.error; s.error = ""; return }
             s.clear()
             if area == .trash {
                 do { try archive.purge(entry,matching:fingerprint) }

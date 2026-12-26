@@ -17,47 +17,111 @@ import VaultCore
                 return noErr
             },1,&type,nil,&handler) == noErr else { return false }
         }
-        return RegisterEventHotKey(UInt32(kVK_Space),UInt32(cmdKey | shiftKey),
-            EventHotKeyID(signature:0x4B505353,id:1),GetApplicationEventTarget(),0,&key) == noErr
+        return change(UserDefaults.standard.integer(forKey:"quickKey"))
+    }
+    static let labels = ["⇧⌘ 空格","⌃⌥ 空格","⌥⌘ K","⇧⌘ K","⌃⌥ K","⌃⌥ P","⇧⌘ P","⌥⌘ P"]
+    static func label(_ n:Int) -> String { labels[labels.indices.contains(n) ? n : 0] }
+    private var current: Int?
+    private var serial: UInt32 = 0
+    func change(_ index:Int) -> Bool {
+        guard handler != nil else { return false }
+        let options = [(kVK_Space,cmdKey | shiftKey),(kVK_Space,controlKey | optionKey),
+                       (kVK_ANSI_K,optionKey | cmdKey),(kVK_ANSI_K,shiftKey | cmdKey),
+                       (kVK_ANSI_K,controlKey | optionKey),(kVK_ANSI_P,controlKey | optionKey),
+                       (kVK_ANSI_P,shiftKey | cmdKey),(kVK_ANSI_P,optionKey | cmdKey)]
+        let n = options.indices.contains(index) ? index : 0
+        if current == n { return true }
+        var replacement: EventHotKeyRef?
+        serial &+= 1
+        guard RegisterEventHotKey(UInt32(options[n].0),UInt32(options[n].1),
+            EventHotKeyID(signature:0x4B505353,id:serial),GetApplicationEventTarget(),0,&replacement) == noErr,
+            let replacement else { return false }
+        if let key, UnregisterEventHotKey(key) != noErr {
+            UnregisterEventHotKey(replacement)
+            return false
+        }
+        key = replacement
+        current = n
+        UserDefaults.standard.set(n,forKey:"quickKey")
+        return true
     }
 }
 
 struct Tray: View {
     @ObservedObject var s: Store
     @Environment(\.openWindow) var open
-    private func entries(_ list: [Item]) -> some View {
-        ForEach(list) { item in
-            Button {
-                s.tick()
-                guard s.box != nil, s.catalog.item(item.id) != nil else { return }
-                s.requested = item.id
-                NSApp.activate(ignoringOtherApps:true)
-                open(id:"vault")
-            } label: { Text(verbatim:String(item.name.prefix(36))) }
+    @Environment(\.dismiss) var dismiss
+    @AppStorage("quickKey") private var shortcut = 0
+    private func show(_ window:String) {
+        dismiss()
+        NSApp.activate(ignoringOtherApps:true)
+        open(id:window)
+    }
+    private func entries(_ title:String,_ list:[Item]) -> some View {
+        VStack(alignment:.leading,spacing:6) {
+            Text(title).font(.caption.bold()).foregroundStyle(.secondary)
+            ForEach(list) { item in
+                Button {
+                    s.tick()
+                    guard s.box != nil, s.catalog.item(item.id) != nil else { return }
+                    s.requested = item.id
+                    show("vault")
+                } label: {
+                    HStack {
+                        SiteBadge(item:item,side:24)
+                        Text(verbatim:item.name).lineLimit(1)
+                        Spacer()
+                        Image(systemName:"chevron.right").foregroundStyle(.secondary)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
         }
     }
     var body: some View {
-        Button("快速访问    ⇧⌘空格") { NSApp.activate(ignoringOtherApps:true); open(id:"quick") }
-        Button(s.box == nil ? "打开并解锁" : "打开保险箱") { NSApp.activate(ignoringOtherApps:true); open(id:"vault") }
-        if s.box != nil {
-            Button("密码生成器…") {
-                s.tick()
-                guard s.box != nil else { return }
-                NSApp.activate(ignoringOtherApps:true)
-                open(id:"vault")
-                s.generatorOpen = true
+        VStack(alignment:.leading,spacing:12) {
+            HStack {
+                Image(systemName:"lock.shield.fill").font(.largeTitle).foregroundStyle(.teal)
+                VStack(alignment:.leading) {
+                    Text("孔钥").font(.system(.title2,design:.serif).bold())
+                    Text(s.box == nil ? "已锁定" : s.slot.name).lineLimit(1).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(s.box == nil ? "打开并解锁" : "打开保险箱") { show("vault") }
+            }.padding(12).background(.teal.opacity(0.1),in:RoundedRectangle(cornerRadius:12))
+            Button {
+                show("quick")
+            } label: {
+                HStack {
+                    Label("快速访问",systemImage:"bolt.fill")
+                    Spacer()
+                    if s.shortcutReady { Text(Shortcut.label(shortcut)).monospaced() }
+                }
+            }.buttonStyle(.borderedProminent).tint(.teal)
+            if s.box != nil {
+                let recent = s.catalog.results("",filter:"recent",limit:4,recent:s.recent.ids)
+                let stars = s.catalog.results("",filter:"+",limit:4)
+                if !recent.isEmpty { entries("最近使用",recent) }
+                if !stars.isEmpty { entries("收藏",stars) }
+                Divider()
+                HStack {
+                    Button("生成密码") {
+                        s.tick()
+                        guard s.box != nil else { return }
+                        show("vault")
+                        s.generatorOpen = true
+                    }
+                    Button("清除复制内容") { s.clear() }
+                    Spacer()
+                    Button("锁定",systemImage:"lock") { s.lock() }
+                }.controlSize(.small)
             }
-            Button("清除已复制的内容") { s.clear() }
-            let recent = s.catalog.results("",filter:"recent",limit:5,recent:s.recent.ids)
-            let stars = s.catalog.results("",filter:"+",limit:5)
-            if !recent.isEmpty { Section("最近使用") { entries(recent) } }
-            if !stars.isEmpty { Section("收藏") { entries(stars) } }
             Divider()
-        }
-        Button("立即锁定") { s.lock() }.disabled(s.box == nil)
-        Divider()
-        SettingsLink { Text("设置…") }
-        Button("退出 KongPass") { s.lock(); NSApp.terminate(nil) }
+            HStack {
+                SettingsLink { Label("设置…",systemImage:"gearshape") }
+                Spacer()
+                Button("退出孔钥") { s.lock(); NSApp.terminate(nil) }
+            }.buttonStyle(.plain).foregroundStyle(.secondary)
+        }.padding(15).frame(width:320).onAppear { s.tick() }
     }
 }
 

@@ -16,6 +16,21 @@ public struct Catalog {
         guard let key = AccountKey(item) else { return [] }
         return (duplicateGroups[key] ?? []).filter { $0 != item.id }.compactMap { self.item($0) }
     }
+    private let added, modified: [Int]
+    public func stamped(_ list:[Item], now:Date = Date()) -> [Item] {
+        var output = list
+        for (index, value) in list.enumerated() {
+            if let old = item(value.id) {
+                if old == value && old.password.utf8.elementsEqual(value.password.utf8) { continue }
+                output[index].info.addedAt = old.info.addedAt
+                output[index].info.modifiedAt = now
+            } else {
+                output[index].info.addedAt = now
+                output[index].info.modifiedAt = nil
+            }
+        }
+        return output
+    }
     private let alphabetical: [Int]
     private let pinned: [Int]
     private let byID: [UUID:Int]
@@ -32,11 +47,22 @@ public struct Catalog {
         var tally = ["*":list.count]
         var lookup = [UUID:Int]()
         var fields = [NSString]()
-        var accounts = [AccountKey:[UUID]]()
+        var first = [AccountKey:UUID]()
+        var matches = [AccountKey:[UUID]]()
+        lookup.reserveCapacity(list.count)
+        var additions = [(Int,Date)](), edits = [(Int,Date)]()
+        func latest(_ values:[(Int,Date)]) -> [Int] {
+            values.sorted { $0.1 == $1.1 ? $0.0 > $1.0 : $0.1 > $1.1 }.prefix(50).map { $0.0 }
+        }
         fields.reserveCapacity(list.count)
         for (n,i) in list.enumerated() {
             lookup[i.id] = n
-            if let key = AccountKey(i) { accounts[key,default:[]].append(i.id) }
+            if let date = i.info.addedAt { additions.append((n,date)) }
+            if let date = i.info.modifiedAt { edits.append((n,date)) }
+            if let key = AccountKey(i) {
+                if let id = first[key] { matches[key,default:[id]].append(i.id) }
+                else { first[key] = i.id }
+            }
             groups.insert(i.category)
             tally["c:" + i.category,default:0] += 1
             tally["k:" + i.info.type.rawValue,default:0] += 1
@@ -48,7 +74,10 @@ public struct Catalog {
             }
             fields.append(Self.fold(i.searchable.joined(separator:"\u{1f}")).precomposedStringWithCanonicalMapping as NSString)
         }
-        let matches = accounts.filter { $0.value.count > 1 }
+        added = latest(additions)
+        modified = latest(edits)
+        tally["added"] = added.count
+        tally["modified"] = modified.count
         duplicateGroups = matches
         duplicates = Set(matches.values.flatMap { $0 })
         byID = lookup
@@ -62,11 +91,13 @@ public struct Catalog {
         }
         alphabetical = sorted
         favoritesOnly = sorted.filter { list[$0].star }
-        pinned = favoritesOnly + sorted.filter { !list[$0].star }
+        pinned = favoritesOnly.isEmpty ? sorted : favoritesOnly + sorted.filter { !list[$0].star }
     }
     public func item(_ id: UUID) -> Item? { byID[id].map { items[$0] } }
     public func accepts(_ item: Item, filter: String?) -> Bool {
         switch filter {
+        case "added": return byID[item.id].map { added.contains($0) } ?? false
+        case "modified": return byID[item.id].map { modified.contains($0) } ?? false
         case "duplicates": return duplicates.contains(item.id)
         case "risk": return audit.flagged.contains(item.id)
         case "unknown": return audit.unknown.contains(item.id)
@@ -91,12 +122,16 @@ public struct Catalog {
         let words = scoped.isEmpty ? tokens : tokens.filter { SearchTerm($0) == nil }
         let order: [Int]
         if filter == "recent" { order = recent.compactMap { byID[$0] } }
+        else if filter == "added" { order = added }
+        else if filter == "modified" { order = modified }
         else if filter == "+" { order = favoritesOnly }
         else { order = favorites ? pinned : alphabetical }
         let all = filter == nil || filter == "*" || filter == "+" || filter == "recent"
+        let timeline = filter == "added" || filter == "modified"
         var output = [Item]()
+        if tokens.isEmpty && (all || timeline) { output.reserveCapacity(min(order.count,limit)) }
         for n in order {
-            if !all && !accepts(items[n],filter:filter) { continue }
+            if !all && !timeline && !accepts(items[n],filter:filter) { continue }
             if !words.isEmpty && !words.allSatisfy({ text[n].range(of:$0,options:.literal).location != NSNotFound }) { continue }
             if !scoped.isEmpty && !scoped.allSatisfy({ $0.accepts(items[n]) }) { continue }
             output.append(items[n])
