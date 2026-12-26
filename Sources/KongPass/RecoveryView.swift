@@ -12,6 +12,7 @@ struct RecoveryView: View {
     @State private var target: UUID?
     @State private var fingerprint: Data?
     @State private var problem = ""
+    @State private var multiple = false
     @State private var deleting = false
     @State private var replacing = false
     private var entry: Recovery.Entry? { entries.first { $0.id == selection } }
@@ -86,6 +87,7 @@ struct RecoveryView: View {
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
                 if area == .trash {
+                    Button("批量恢复…") { multiple = true }.disabled(entries.isEmpty)
                     Button("永久清除此项…",role:.destructive) { deleting = true }.disabled(fingerprint == nil)
                 } else {
                     Button("恢复整个版本…") { replacing = true }.disabled(fingerprint == nil)
@@ -93,6 +95,7 @@ struct RecoveryView: View {
                 Button("恢复选中项目") { apply() }.buttonStyle(.borderedProminent).disabled(target == nil)
             }
         }.padding(24).frame(width:720,height:480)
+        .sheet(isPresented:$multiple) { RestoreMany(s:s) { id in multiple = false; done(id) } }
         .onAppear { reload() }
         .onChange(of:area) { _,_ in reload() }
         .onChange(of:selection) { _,_ in preview() }

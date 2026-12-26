@@ -128,7 +128,7 @@ struct Gate: View {
                 if p.runModal() == .OK, s.generation == token { s.browserTask = nil; s.restore = p.url }
             }.buttonStyle(.link)
             if s.busy { ProgressView().controlSize(.small) }
-            Text("1.3.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("1.4.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:310).padding(30)
                 .background(.regularMaterial,in:RoundedRectangle(cornerRadius:24))
                 .shadow(color:.black.opacity(0.06),radius:18,y:9)
@@ -161,6 +161,8 @@ struct LibraryView: View {
     @State private var moving = false
     @State private var sourceCategory = ""
     @State private var pickingBackup = false
+    @State private var batch = false
+    @State private var order = AccountOrder.name
     @State private var recovering = false
     @State private var syncSheet = false
     @State private var webDraft: Item?
@@ -187,7 +189,7 @@ struct LibraryView: View {
         return s.save(list)
     }
     var body: some View {
-        let rows = s.catalog.results(query,filter:filter,favorites:favoritesFirst,recent:s.recent.ids)
+        let rows = order.sorted(s.catalog.results(query,filter:filter,favorites:favoritesFirst,recent:s.recent.ids),favorites:favoritesFirst)
         NavigationSplitView {
             List(selection: $filter) {
                 Section {
@@ -232,7 +234,7 @@ struct LibraryView: View {
             }.navigationSplitViewColumnWidth(min: 174, ideal: 204, max: 340)
         } content: {
             VStack(spacing:0) {
-            SearchHeader(text:$query,favorites:$favoritesFirst,cards:$cards,count:rows.count)
+            SearchHeader(order:$order,text:$query,favorites:$favoritesFirst,cards:$cards,count:rows.count)
             Divider()
             ItemBrowser(s:s,rows:rows,selection:$selected,cards:cards,edit:{ draft = $0 },favorite:{ item in
                 var changed = item
@@ -255,6 +257,8 @@ struct LibraryView: View {
             }
         }
         .toolbar {
+            Button("批量整理",systemImage:"checklist") { batch = true }
+                .disabled(rows.isEmpty).keyboardShortcut("b",modifiers:[.command,.shift]).help("批量整理当前结果 ⇧⌘B")
             Button("密码生成器",systemImage:"key.fill") { s.generatorOpen = true }
                 .keyboardShortcut("g",modifiers:[.command,.shift]).help("密码生成器 ⇧⌘G")
             Menu {
@@ -295,6 +299,7 @@ struct LibraryView: View {
                 filter = "*"; query = ""; selected = id; pickingBackup = false
             }
         }
+        .sheet(isPresented:$batch) { BatchView(s:s,rows:rows) }
         .sheet(isPresented:$recovering) {
             RecoveryView(s:s) { id in
                 filter = "*"; query = ""; selected = id; recovering = false

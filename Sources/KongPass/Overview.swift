@@ -59,6 +59,8 @@ struct Overview: View {
 }
 
 struct SearchHeader: View {
+    @Binding var order: AccountOrder
+    @State private var hints = false
     @Binding var text: String
     @Binding var favorites: Bool
     @Binding var cards: Bool
@@ -70,6 +72,17 @@ struct SearchHeader: View {
                 Button("搜索",systemImage:"magnifyingglass") { focused = true }
                     .buttonStyle(.plain).labelStyle(.iconOnly).keyboardShortcut("f")
                 TextField("名称、账号、标签",text:$text).textFieldStyle(.plain).focused($focused)
+                Button("搜索语法",systemImage:"line.3.horizontal.decrease.circle") { hints = true }
+                    .buttonStyle(.plain).labelStyle(.iconOnly)
+                    .popover(isPresented:$hints) {
+                        VStack(alignment:.leading,spacing:9) {
+                            Text("高级搜索 · 可用空格组合").bold()
+                            Text("name:名称   user:用户名   site:网站")
+                            Text("tag:标签   category:分类")
+                            Text("is:star 收藏   has:file 附件   has:otp 验证码")
+                            Button("试用组合筛选") { text = "is:star has:file"; hints = false }
+                        }.padding(16)
+                    }
                 if !text.isEmpty {
                     Button("清空",systemImage:"xmark.circle.fill") { text = ""; focused = true }
                         .buttonStyle(.plain).labelStyle(.iconOnly)
@@ -82,11 +95,11 @@ struct SearchHeader: View {
                     .keyboardShortcut("2").help("卡片 ⌘2").foregroundStyle(cards ? Color.teal : Color.secondary)
                 Text("\(count) 项").foregroundStyle(.secondary).monospacedDigit()
                 Spacer()
-                Menu(favorites ? "收藏优先" : "名称排序") {
-                    Picker("排序",selection:$favorites) {
-                        Text("名称排序").tag(false)
-                        Text("收藏优先").tag(true)
+                Menu(favorites ? "收藏优先" : order.rawValue) {
+                    Picker("排序",selection:$order) {
+                        ForEach(AccountOrder.allCases,id:\.self) { mode in Text(mode.rawValue).tag(mode) }
                     }
+                    Toggle("收藏优先",isOn:$favorites)
                 }.labelStyle(.titleOnly).menuStyle(.borderlessButton).fixedSize()
             }.font(.callout).labelStyle(.iconOnly).buttonStyle(.plain)
         }.padding(12)

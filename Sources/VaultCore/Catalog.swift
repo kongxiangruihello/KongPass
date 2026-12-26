@@ -85,8 +85,10 @@ public struct Catalog {
     public func results(_ query: String, filter: String? = nil, favorites: Bool = false,
                         limit: Int = .max, recent: [UUID] = []) -> [Item] {
         guard limit > 0 else { return [] }
-        let words = Self.fold(query).precomposedStringWithCanonicalMapping.split(whereSeparator: { $0.isWhitespace })
+        let tokens = Self.fold(query).precomposedStringWithCanonicalMapping.split(whereSeparator: { $0.isWhitespace })
             .map(String.init).sorted { $0.utf8.count > $1.utf8.count }
+        let scoped = tokens.compactMap(SearchTerm.init)
+        let words = scoped.isEmpty ? tokens : tokens.filter { SearchTerm($0) == nil }
         let order: [Int]
         if filter == "recent" { order = recent.compactMap { byID[$0] } }
         else if filter == "+" { order = favoritesOnly }
@@ -96,6 +98,7 @@ public struct Catalog {
         for n in order {
             if !all && !accepts(items[n],filter:filter) { continue }
             if !words.isEmpty && !words.allSatisfy({ text[n].range(of:$0,options:.literal).location != NSNotFound }) { continue }
+            if !scoped.isEmpty && !scoped.allSatisfy({ $0.accepts(items[n]) }) { continue }
             output.append(items[n])
             if output.count >= limit { break }
         }

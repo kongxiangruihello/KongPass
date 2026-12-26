@@ -152,39 +152,58 @@ struct FileList: View {
 struct ImportSheet: View {
     @ObservedObject var s: Store
     @Environment(\.dismiss) var dismiss
+    @State private var selected = Set<UUID>()
     @State private var preview: Migration?
     @State private var issue = ""
     let done: () -> Void
+    private func line(_ item: Item, conflict: Bool) -> some View {
+        HStack {
+            Toggle(isOn:Binding(get:{ selected.contains(item.id) },set:{ yes in
+                if yes { selected.insert(item.id) } else { selected.remove(item.id) }
+            })) { Text(verbatim:item.name) }
+            Spacer()
+            Text(verbatim:item.login).foregroundStyle(.secondary)
+            if conflict { Text("冲突副本").foregroundStyle(.orange) }
+        }.lineLimit(1)
+    }
     func pick() {
         let p = NSOpenPanel()
         p.allowedContentTypes = [.commaSeparatedText]
         let token = s.generation
         guard p.runModal() == .OK, let url = p.url, token == s.generation else { return }
         preview = nil
+        selected = []
         issue = ""
         do {
             let data = try Attachment.boundedRead(url,limit:Migration.limit)
-            preview = try Migration(csv:data,existing:s.items)
+            let plan = try Migration(csv:data,existing:s.items)
+            selected = Set(plan.added.map(\.id))
+            preview = plan
         } catch { issue = "无法读取。请选择 8 MiB 以内、包含标题或网址及密码列的 UTF-8 CSV。" }
     }
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
             Label("导入登录账户",systemImage:"square.and.arrow.down").font(.title2.bold())
-            Text("支持 Chrome、Edge 和 1Password 常用 CSV 列。只新增账户，不会改写已有项目。")
+            Text("支持 Chrome、Edge、1Password 和 Bitwarden 登录 CSV。冲突项默认不选，可勾选为副本。")
             Button("选择 CSV 文件…") { pick() }
             if let plan = preview {
                 GroupBox {
                     VStack(alignment:.leading,spacing:7) {
-                        LabeledContent("将新增",value:String(plan.added.count))
+                        LabeledContent("已勾选",value:String(selected.count))
                         LabeledContent("相同账户与密码 · 跳过",value:String(plan.skipped))
-                        LabeledContent("同一账户不同密码 · 跳过",value:String(plan.conflicts))
+                        LabeledContent("同一账户不同密码 · 可另存",value:String(plan.conflicts))
                         LabeledContent("缺失或格式错误 · 跳过",value:String(plan.invalid))
                         LabeledContent("不导入的其他列",value:String(plan.ignoredColumns))
                     }.padding(6)
                 }
-                List(plan.added) { i in
-                    HStack { Text(verbatim:i.name); Spacer(); Text(verbatim:i.login).foregroundStyle(.secondary) }
-                }.frame(height:130)
+                HStack {
+                    Button("只选新增") { selected = Set(plan.added.map(\.id)) }
+                    Button("清空选择") { selected.removeAll() }
+                }
+                List {
+                    ForEach(plan.alternatives) { account in line(account,conflict:true) }
+                    ForEach(plan.added) { account in line(account,conflict:false) }
+                }.frame(height:180)
             }
             if !issue.isEmpty { Text(issue).foregroundStyle(.red) }
             Text("导入前自动保存当前加密副本。CSV 是明文文件，核对迁移结果后请妥善处理。").font(.callout).foregroundStyle(.secondary)
@@ -192,11 +211,12 @@ struct ImportSheet: View {
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
                 Button("确认导入") {
-                    guard let plan = preview, !plan.added.isEmpty else { return }
-                    if s.importAccounts(plan.added) { done(); dismiss() }
+                    guard let plan = preview, !selected.isEmpty else { return }
+                    let incoming = (plan.added + plan.alternatives).filter { selected.contains($0.id) }
+                    if s.importAccounts(incoming) { done(); dismiss() }
                     else { issue = "未修改原库。请检查备份权限、磁盘空间和库容量。" }
-                }.buttonStyle(.borderedProminent).disabled(preview?.added.isEmpty != false)
+                }.buttonStyle(.borderedProminent).disabled(preview == nil || selected.isEmpty)
             }
-        }.padding(22).frame(width:520)
+        }.padding(22).frame(width:600)
     }
 }
