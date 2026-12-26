@@ -23,7 +23,7 @@ struct BackupControls: View {
     }
     var body: some View {
         VStack(alignment:.leading,spacing:15) {
-            Label("自动加密备份",systemImage:"externaldrive.badge.timemachine").font(.title2.bold())
+            Label("自动加密备份",systemImage:"externaldrive.badge.timemachine").font(Ink.heading).foregroundStyle(Ink.type)
             Text("仅在孔钥运行且本库解锁时执行。错过的备份在下次解锁时补做一次。").foregroundStyle(.secondary)
             HStack {
                 Button("选择目录…",action:choose)

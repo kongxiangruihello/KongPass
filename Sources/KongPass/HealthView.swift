@@ -50,7 +50,7 @@ struct HealthView: View {
     }
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
-            Label("保险箱健康",systemImage:"heart.text.square.fill").font(.title.bold()).foregroundStyle(.teal)
+            Label("保险箱健康",systemImage:"heart.text.square.fill").font(.title.bold()).foregroundStyle(Ink.jade)
             if checking { ProgressView("正在核对当前库与恢复点…") }
             else if revision != s.catalog.revision { Text("数据已变动，请重新检查。") }
             else {

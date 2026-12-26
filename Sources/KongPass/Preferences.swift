@@ -9,8 +9,26 @@ struct Preferences: View {
     @AppStorage("clearSeconds") private var seconds = 30
     @AppStorage("quickKey") private var shortcut = 0
     @State private var conflict = false
+    @State private var tab = 0
     var body: some View {
-        Form {
+        VStack(spacing:0) {
+            VStack(spacing:14) {
+                DeskTitle(title:"偏好设置",symbol:"slider.horizontal.3")
+                Picker("设置分类",selection:$tab) {
+                    Text("安全与隐私").tag(0)
+                    Text("浏览器与快捷键").tag(1)
+                    Text("软件更新").tag(2)
+                }.pickerStyle(.segmented).labelsHidden()
+            }.padding(20).background(Ink.rail)
+            Divider()
+            Form {
+                if tab == 0 { protection }
+                else if tab == 1 { connections }
+                else { software }
+            }.formStyle(.grouped).scrollContentBackground(.hidden).id(tab)
+        }.background(Ink.page).tint(Ink.jade).frame(width:560,height:610)
+    }
+    @ViewBuilder private var protection: some View {
             Section {
                 LabeledContent("Touch ID", value: s.box == nil ? "保险箱已锁定" : s.biometric ? "已启用" : "未启用")
                 if s.box == nil {
@@ -40,6 +58,8 @@ struct Preferences: View {
                 Button("清空最近搜索") { s.clearSearches() }.disabled(s.searches.entries.isEmpty)
             } header: { Label("搜索隐私",systemImage:"magnifyingglass") }
             footer: { Text("默认关闭。仅在内存中保留最近 8 条确认过的搜索词，关闭或锁定即清空。") }
+    }
+    @ViewBuilder private var connections: some View {
             BrowserSettings()
             Section {
                 Picker("全局快速访问",selection:Binding(get:{ shortcut },set:{ n in
@@ -51,6 +71,8 @@ struct Preferences: View {
                 if conflict { Text("无法注册该组合，原设置已保留。").foregroundStyle(.orange) }
                 if !s.shortcutReady { Text("快捷键不可用，请更换组合或使用菜单栏。") }
             } header: { Label("快捷键",systemImage:"keyboard") }
+    }
+    @ViewBuilder private var software: some View {
             Section {
                 LabeledContent("当前版本",value:Updates.current)
                 LabeledContent("独立签名验证",value:UpdatePublisher.pinnedKey == nil ? "未配置 · 使用 GitHub 摘要校验" : "已启用")
@@ -64,6 +86,5 @@ struct Preferences: View {
                 if !updates.status.isEmpty { Text(updates.status) }
             } header: { Label("软件更新",systemImage:"arrow.triangle.2.circlepath") }
             footer: { Text("仅向 GitHub 请求版本及安装包。安装前会请求确认并锁定保险箱。") }
-        }.formStyle(.grouped).frame(width:540,height:610)
     }
 }

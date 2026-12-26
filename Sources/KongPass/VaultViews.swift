@@ -72,14 +72,8 @@ struct WelcomePanel: View {
     @ObservedObject var s: Store
     var body: some View {
         VStack(alignment:.leading,spacing:18) {
-            VaultCover(name:s.slot.name)
-            HStack(spacing:10) {
-                Image(nsImage:NSApplication.shared.applicationIconImage).resizable().frame(width:62,height:62)
-                VStack(alignment:.leading,spacing:5) {
-                    Text("孔钥").font(.system(size:29,weight:.semibold,design:.serif))
-                    Text("K O N G P A S S   /   2.0").font(.caption.weight(.medium)).foregroundStyle(.teal)
-                }
-            }
+            VaultCover(name:s.slot.name,expanded:true)
+            Text(s.exists ? "快速操作" : "初次使用").font(Ink.heading).foregroundStyle(Ink.type)
             if !s.exists {
                 Label("设置独立主密码，或从备份迁入",systemImage:"1.circle")
                 Label("先用模拟账户检查登录和恢复",systemImage:"2.circle")
@@ -91,6 +85,6 @@ struct WelcomePanel: View {
             }
             Text("保险箱名称在锁定时可见。忘记主密码无法重置。").font(.callout).foregroundStyle(.secondary)
             if !s.gateNotice.isEmpty { Text(s.gateNotice).foregroundStyle(.teal) }
-        }.frame(width:324,alignment:.leading)
+        }.frame(width:346,alignment:.leading).tint(Ink.jade)
     }
 }

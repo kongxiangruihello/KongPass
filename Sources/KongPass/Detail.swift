@@ -4,11 +4,11 @@ import VaultCore
 extension Kind {
     var tint: Color {
         switch self {
-        case .login: return .teal
-        case .identity: return .indigo
+        case .login: return Ink.jade
+        case .identity: return Ink.type
         case .card: return .blue
         case .license: return .purple
-        case .memo: return .orange
+        case .memo: return Ink.brass
         }
     }
     func badge(_ side: CGFloat) -> some View {
@@ -27,7 +27,7 @@ private struct ValueRow: View {
     var body: some View {
         HStack(spacing:12) {
             VStack(alignment:.leading,spacing:6) {
-                Text(verbatim:label).font(.caption).foregroundStyle(.secondary)
+                Text(verbatim:label).font(.caption.weight(.semibold)).foregroundStyle(Ink.jade)
                 Text(verbatim: secret && !revealed ? "••••••••••••" : value)
                     .font(.system(.body, design:secret ? .monospaced : .default))
                     .fixedSize(horizontal:false,vertical:true)
@@ -38,7 +38,7 @@ private struct ValueRow: View {
                     .help(revealed ? "隐藏" : "显示 15 秒")
             }
             Button("复制" + label, systemImage:"doc.on.doc") { store.copy(value) }.help("复制" + label)
-        }.labelStyle(.iconOnly).buttonStyle(.borderless).padding(14)
+        }.labelStyle(.iconOnly).buttonStyle(.borderless).padding(14).background(Ink.paper)
         .task(id:revealed) {
             if revealed {
                 try? await Task.sleep(for:.seconds(15))
@@ -57,11 +57,25 @@ struct Detail: View {
     let favorite: () -> Void
     let delete: () -> Void
     var kind: Kind { item.info.type }
+    private var copyActions: some View {
+        HStack(spacing:10) {
+            Text("复制").font(.caption).foregroundStyle(.secondary)
+            if !item.login.isEmpty {
+                Button("用户名",systemImage:"person") { s.visit(item.id); s.copy(item.login) }
+            }
+            if !item.password.isEmpty {
+                Button("密码",systemImage:"key") { s.visit(item.id); s.copy(item.password) }
+            }
+            if let code = OTP(item.info.seed ?? "") {
+                Button("验证码",systemImage:"timer") { s.visit(item.id); s.copy(code.code()) }
+            }
+        }.buttonStyle(.bordered).tint(kind.tint).controlSize(.small)
+    }
     var body: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:18) {
                 HStack(spacing:12) {
-                    SiteBadge(item:item,side:52)
+                    SiteBadge(item:item,side:44)
                     VStack(alignment:.leading,spacing:5) {
                         Text(verbatim:item.name).font(.system(.title2,design:.serif).weight(.semibold)).lineLimit(3)
                         Text(kind.title + "  ·  " + item.category).foregroundStyle(.secondary)
@@ -70,23 +84,15 @@ struct Detail: View {
                     Button(item.isPinned ? "取消置顶" : "置顶",systemImage:item.isPinned ? "pin.fill" : "pin") { s.togglePin(item.id) }
                         .labelStyle(.iconOnly).help(item.isPinned ? "取消置顶" : "置顶")
                     Button(item.star ? "取消收藏" : "收藏",systemImage:item.star ? "star.fill" : "star",action:favorite)
-                        .labelStyle(.iconOnly).foregroundStyle(.orange)
-                    Button("编辑",action:edit).keyboardShortcut("e")
+                        .labelStyle(.iconOnly).foregroundStyle(Ink.brass)
+                    Button("编辑",action:edit).keyboardShortcut("e").buttonStyle(.borderedProminent)
                 }
                 .vaultHeading(kind.tint)
                 if !item.login.isEmpty || !item.password.isEmpty || OTP(item.info.seed ?? "") != nil {
-                    HStack(spacing:10) {
-                        Text("复制").font(.caption).foregroundStyle(.secondary)
-                        if !item.login.isEmpty {
-                            Button("用户名",systemImage:"person") { s.visit(item.id); s.copy(item.login) }
-                        }
-                        if !item.password.isEmpty {
-                            Button("密码",systemImage:"key") { s.visit(item.id); s.copy(item.password) }
-                        }
-                        if let code = OTP(item.info.seed ?? "") {
-                            Button("验证码",systemImage:"timer") { s.visit(item.id); s.copy(code.code()) }
-                        }
-                    }.buttonStyle(.bordered).tint(kind.tint).controlSize(.small)
+                    ViewThatFits(in:.horizontal) {
+                        copyActions.fixedSize(horizontal:true,vertical:false)
+                        copyActions.labelStyle(.iconOnly)
+                    }
                 }
                 if let date = item.info.modifiedAt ?? item.info.addedAt {
                     Text((item.info.modifiedAt == nil ? "添加于 " : "修改于 ") + date.formatted(date:.abbreviated,time:.shortened))
@@ -115,7 +121,8 @@ struct Detail: View {
                     ForEach(item.info.fields) { f in
                         if !f.value.isEmpty { ValueRow(store:s,label:f.label,value:f.value,secret:f.secret) }
                     }
-                }.background(Color.secondary.opacity(0.07),in:RoundedRectangle(cornerRadius:14))
+                }.background(Ink.rule).clipShape(RoundedRectangle(cornerRadius:14))
+                .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(Ink.rule).allowsHitTesting(false))
                 if let code = OTP(item.info.seed ?? "") {
                     TimelineView(.periodic(from:.now,by:1)) { time in
                         VStack(alignment:.leading,spacing:8) {
@@ -130,7 +137,7 @@ struct Detail: View {
                                 Button("复制验证码") { s.copy(code.code()) }
                             }
                             ProgressView(value:Double(code.remaining(time.date)),total:Double(code.period))
-                        }.padding().background(.teal.opacity(0.08),in:RoundedRectangle(cornerRadius:14))
+                        }.padding().paperPanel()
                     }
                 }
                 FileList(s:s,files:item.info.files ?? [])
@@ -149,8 +156,8 @@ struct Detail: View {
                 Divider()
                 PatternButton(s:s,item:item)
                 Button("移入回收站…",role:.destructive,action:delete).buttonStyle(.borderless)
-            }.padding(26)
-        }
+            }.frame(maxWidth:800,alignment:.leading).padding(19).frame(maxWidth:.infinity)
+        }.background(Ink.page)
     }
 }
 
@@ -314,9 +321,9 @@ struct Editor: View {
 
 private extension View {
     func vaultHeading(_ tint:Color) -> some View {
-        padding(14)
-            .background(LinearGradient(colors:[Color.teal.opacity(0.14),tint.opacity(0.06)],
-                                       startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:16))
-            .overlay(RoundedRectangle(cornerRadius:16).strokeBorder(tint.opacity(0.18)))
+        padding(14).paperPanel(16)
+            .overlay(alignment:.leading) {
+                Capsule().fill(tint).frame(width:3,height:30).allowsHitTesting(false)
+            }
     }
 }

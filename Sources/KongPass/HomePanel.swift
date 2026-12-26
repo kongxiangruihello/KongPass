@@ -53,7 +53,7 @@ struct FrequentGrid: View {
     var body: some View {
         VStack(alignment:.leading,spacing:11) {
             HStack {
-                Label("常用账户",systemImage:"bolt.fill").font(.headline)
+                Label("常用账户",systemImage:"bolt.fill").font(Ink.heading).foregroundStyle(Ink.type)
                 Spacer()
                 Text("置顶 · 收藏 · 最近使用").font(.caption).foregroundStyle(.secondary)
             }
@@ -73,8 +73,8 @@ struct FrequentGrid: View {
                                 }.lineLimit(1)
                                 Spacer(minLength:0)
                                 Image(systemName:item.isPinned ? "pin.fill" : item.star ? "star.fill" : "clock")
-                                    .font(.caption2).foregroundStyle(item.star && !item.isPinned ? Color.orange : Color.teal)
-                            }.padding(11).background(Color(nsColor:.controlBackgroundColor),in:RoundedRectangle(cornerRadius:12))
+                                    .font(.caption2).foregroundStyle(item.star && !item.isPinned ? Ink.brass : Ink.jade)
+                            }.padding(11).paperPanel(12)
                                 .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(Color.secondary.opacity(0.2)))
                                 .contentShape(Rectangle())
                         }.buttonStyle(.plain).help("查看账户详情")

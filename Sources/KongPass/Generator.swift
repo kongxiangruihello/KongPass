@@ -34,7 +34,7 @@ struct Generator: View {
     var body: some View {
         VStack(alignment:.leading,spacing:18) {
             HStack {
-                Label("密码生成器",systemImage:"key.fill").font(.title2.bold())
+                Label("密码生成器",systemImage:"key.fill").font(Ink.heading).foregroundStyle(Ink.type)
                 Spacer()
                 Text("\(value.count) 位").font(.headline.monospacedDigit()).foregroundStyle(.secondary)
             }

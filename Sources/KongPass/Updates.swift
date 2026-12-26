@@ -3,7 +3,7 @@ import SwiftUI
 import VaultCore
 
 @MainActor final class Updates: ObservableObject {
-    static let current = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "2.4.0"
+    static let current = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "2.5.0"
     @Published private(set) var history = UserDefaults.standard.stringArray(forKey:"installHistory") ?? []
     private func record(_ text:String) {
         history = Array(([Date().formatted() + " · " + text] + history).prefix(6))

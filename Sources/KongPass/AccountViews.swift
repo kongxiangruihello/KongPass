@@ -35,9 +35,9 @@ struct SiteBadge: View {
                 if let file = item.info.files?.first(where:{ $0.name == iconName }), let image = thumbnail(file.bytes) {
                     Image(decorative:image,scale:2).resizable().scaledToFit()
                 } else {
-                    Text(stem.prefix(2).uppercased()).font(.system(size:side * 0.38,weight:.bold,design:.rounded))
+                    Text(stem.prefix(2).uppercased()).font(.system(size:side * 0.38,weight:.semibold,design:.serif))
                         .foregroundStyle(.white).frame(width:side,height:side)
-                        .background(LinearGradient(colors:[accent(host),accent(host).opacity(0.68)],startPoint:.topLeading,endPoint:.bottomTrailing))
+                        .background(LinearGradient(colors:[accent(host).opacity(0.75),Color(red:0.12,green:0.22,blue:0.31)],startPoint:.topLeading,endPoint:.bottomTrailing))
                         .background(Color.black).overlay(shape.strokeBorder(.white.opacity(0.2)))
                 }
             }.frame(width:side,height:side).clipShape(shape).help(host)

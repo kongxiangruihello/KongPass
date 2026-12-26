@@ -64,7 +64,7 @@ struct WebPanel: View {
                 Text(verbatim:item.login + " · " + item.category).foregroundStyle(.secondary)
             }.lineLimit(1)
             Spacer()
-            if item.isPinned { Image(systemName:"pin.fill").foregroundStyle(.teal) }
+            if item.isPinned { Image(systemName:"pin.fill").foregroundStyle(Ink.jade) }
             if item.star { Image(systemName:"star.fill").foregroundStyle(.orange) }
             Text(primary ? "主网站" : "关联网站").font(.caption)
                 .padding(5).background(Color.secondary.opacity(0.12),in:Capsule())
@@ -74,7 +74,7 @@ struct WebPanel: View {
         let rows = matches
         let selected = rows.first { $0.id == selection }
         VStack(alignment:.leading,spacing:14) {
-            Label(title,systemImage:"globe").font(.title2.bold())
+            Label(title,systemImage:"globe").font(Ink.heading).foregroundStyle(Ink.type)
             Text(verbatim:request.site.origin).font(.headline).textSelection(.enabled)
             HStack {
                 Text(verbatim:s.slot.name + " · " + String(rows.count) + " 项匹配").lineLimit(1)

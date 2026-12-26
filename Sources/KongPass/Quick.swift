@@ -161,10 +161,13 @@ struct Quick: View {
         let hits = BrowserResults(Array(results.prefix(40)))
         let current = hits.selected(selected) ?? results.first
         VStack(spacing:10) {
+            DeskTitle(title:"快速访问",symbol:"bolt.fill")
             if s.box == nil {
+                Spacer()
                 Image(systemName:"lock.shield").font(.largeTitle).foregroundStyle(.teal)
-                Text("保险箱已锁定").font(.headline)
+                Text(s.presenting ? "投影隐私模式" : "保险箱已锁定").font(Ink.heading)
                 Button("前往解锁") { dismiss(id:"quick"); open(id:"vault") }.keyboardShortcut(.defaultAction)
+                Spacer()
             } else {
                 HStack {
                     Image(systemName:"magnifyingglass")
@@ -180,11 +183,12 @@ struct Quick: View {
                     Button("组合筛选",systemImage:"line.3.horizontal.decrease.circle") { options = true }
                         .labelStyle(.iconOnly).popover(isPresented:$options) { QueryOptions(text:$query) }
                     Button("锁定",systemImage:"lock") { s.lock() }.labelStyle(.iconOnly)
-                }.font(.title2).padding(12).background(Color.teal.opacity(0.09),in:RoundedRectangle(cornerRadius:14))
+                }.font(.title3).padding(12).paperPanel()
+                 .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(focused ? Ink.jade : Color.clear).allowsHitTesting(false))
                 HStack {
                     Text(verbatim:s.slot.name).lineLimit(1)
                     Spacer()
-                    Text("↑ ↓ 选择　回车复制密码")
+                    Text(current?.password.isEmpty == false ? "↑ ↓ 选择　回车复制密码" : "↑ ↓ 选择　回车查看")
                     Button("⌘O 查看") { if let current { inspect(current.id) } }
                         .keyboardShortcut("o").disabled(current == nil)
                 }.font(.caption).foregroundStyle(.secondary)
@@ -206,7 +210,8 @@ struct Quick: View {
                                 Button("查看",systemImage:"arrow.up.right.square") {
                                     inspect(i.id)
                                 }.labelStyle(.iconOnly)
-                            }.padding(6).background(current?.id == i.id ? Color.teal.opacity(0.16) : Color.clear,in:RoundedRectangle(cornerRadius:9)).id(i.id)
+                            }.padding(9).background(current?.id == i.id ? Ink.jade.opacity(0.12) : Ink.paper,in:RoundedRectangle(cornerRadius:10))
+                            .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(current?.id == i.id ? Ink.jade : Ink.rule).allowsHitTesting(false)).id(i.id)
                         }
                         if results.count > 40 { Text("仅显示前 40 项，请缩小搜索范围").foregroundStyle(.secondary) }
                         if results.isEmpty { Text("没有匹配项目").foregroundStyle(.secondary) }
@@ -214,8 +219,8 @@ struct Quick: View {
                 }.onChange(of:current?.id) { _,id in if let id { proxy.scrollTo(id) } }
                 }
             }
-        }.padding(20).frame(width:620,height:420)
-        .background(.regularMaterial)
+        }.padding(18).frame(width:620,height:450)
+        .background(Ink.page).tint(Ink.jade)
         .onDisappear { query = ""; selected = nil; options = false }
         .onChange(of:query) { selected = nil }
         .onAppear { query = ""; selected = nil; focused = true }

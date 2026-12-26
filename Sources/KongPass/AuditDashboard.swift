@@ -28,7 +28,7 @@ struct AuditDashboard: View {
                     let ratio = CGFloat(count) / CGFloat(max(1,audit.total))
                     ZStack(alignment:.leading) {
                         Capsule().fill(Color.secondary.opacity(0.14))
-                        Capsule().fill(color.gradient).frame(width:proxy.size.width * ratio)
+                        Capsule().fill(color.gradient).frame(width:proxy.size.width * min(ratio,1))
                     }
                 }.frame(minWidth:28,idealWidth:86,maxWidth:180,minHeight:7,maxHeight:7).accessibilityHidden(true)
                 Text(String(count)).monospacedDigit().bold()
@@ -39,27 +39,27 @@ struct AuditDashboard: View {
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
             HStack {
-                Label("安全中心",systemImage:"shield.lefthalf.filled").font(.headline)
+                Label("安全中心",systemImage:"shield.lefthalf.filled").font(Ink.heading).foregroundStyle(Ink.type)
                 Spacer()
                 Button("导出报告…",action:export)
             }
             if !status.isEmpty { Text(status).font(.caption) }
             HStack(spacing:18) {
                 ZStack {
-                    Circle().stroke(.secondary.opacity(0.15),lineWidth:8)
+                    Circle().stroke(.white.opacity(0.18),lineWidth:8)
                     Circle().trim(from:0,to:CGFloat(audit.score ?? 0)/100)
-                        .stroke(Color.teal.gradient,style:StrokeStyle(lineWidth:8,lineCap:.round))
+                        .stroke(Ink.gold.gradient,style:StrokeStyle(lineWidth:8,lineCap:.round))
                         .rotationEffect(.degrees(-90))
-                    Text(audit.score.map { String($0) } ?? "—").font(.system(size:26,weight:.bold,design:.rounded))
+                    Text(audit.score.map { String($0) } ?? "—").font(.system(size:26,weight:.bold,design:.serif))
                 }.frame(width:78,height:78)
                 VStack(alignment:.leading,spacing:6) {
-                    Text("密码检查得分").bold()
+                    Text("密码检查得分").font(Ink.heading).foregroundStyle(Ink.gold)
                     Text("通过 \(audit.passed) / \(audit.total) 个登录账户").monospacedDigit()
                     Text("按未命中弱密码和库内重复密码的账户占比计算。忽略提醒不加分。")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                        .font(.caption).foregroundStyle(.white.opacity(0.9)).fixedSize(horizontal:false,vertical:true)
                 }
             }.frame(maxWidth:.infinity,alignment:.leading).padding(16)
-                .background(Color.teal.opacity(scheme == .dark ? 0.16 : 0.07),in:RoundedRectangle(cornerRadius:14))
+                .foregroundStyle(.white).background(Ink.cover,in:RoundedRectangle(cornerRadius:14))
             Text("各项占登录账户总数的比例 · 同一账户可计入多项").font(.caption).foregroundStyle(.secondary)
             VStack(spacing:0) {
                 row("待检查账户","risk",audit.flagged.count,"checkmark.shield",.orange)
@@ -68,11 +68,11 @@ struct AuditDashboard: View {
                     row(finding.title,finding.rawValue,audit.ids(finding).count,finding.symbol,.orange)
                 }
                 Divider()
-                row("已记录验证码","configured",audit.configured.count,"number.square.fill",.teal)
+                row("已记录验证码","configured",audit.configured.count,"number.square.fill",Ink.jade)
                 row("未记录验证码","missingOTP",audit.ids(.missingOTP).count,"number.square",.indigo)
                 row("密码日期未知","unknown",audit.unknown.count,"calendar.badge.questionmark",.indigo)
                 row("已忽略提醒的账户","ignored",audit.ignored.count,"bell.slash",.secondary)
-            }.background(Color.secondary.opacity(0.07),in:RoundedRectangle(cornerRadius:14))
+            }.padding(.vertical,4).paperPanel()
             Text("点击分类查看账户，在详情中处理或恢复提醒。验证码统计仅反映孔钥记录。网址默认只检查格式。")
                 .font(.caption).foregroundStyle(.secondary)
         }

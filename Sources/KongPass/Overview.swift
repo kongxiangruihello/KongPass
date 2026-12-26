@@ -18,11 +18,16 @@ struct Overview: View {
     private func metric(_ title:String,_ icon:String,_ count:Int,_ key:String,_ tint:Color) -> some View {
         Button { filter(key) } label: {
             VStack(alignment:.leading,spacing:8) {
-                Image(systemName:icon).font(.title3).foregroundStyle(tint)
-                Text(String(count)).font(.system(size:28,weight:.semibold,design:.rounded)).monospacedDigit()
+                HStack {
+                    Image(systemName:icon).foregroundStyle(tint)
+                    Spacer()
+                    Image(systemName:"arrow.up.right").font(.caption2).foregroundStyle(.secondary)
+                }
+                Text(String(count)).font(.system(size:28,weight:.semibold,design:.serif)).monospacedDigit()
                 Text(title).font(.callout).foregroundStyle(.secondary)
             }.frame(maxWidth:.infinity,alignment:.leading).padding(14)
-             .background(tint.opacity(scheme == .dark ? 0.18 : 0.085),in:RoundedRectangle(cornerRadius:14))
+             .paperPanel()
+             .overlay(alignment:.leading) { Capsule().fill(tint).frame(width:3,height:24) }
         }.buttonStyle(.plain)
     }
     @ViewBuilder private func module(_ block:HomeBlock) -> some View {
@@ -61,8 +66,8 @@ struct Overview: View {
                 }
         case .summary:
                 LazyVGrid(columns:[GridItem(.adaptive(minimum:94),spacing:10)],spacing:10) {
-                    metric("全部项目","square.grid.2x2.fill",catalog.items.count,"*",.teal)
-                    metric("收藏","star.fill",catalog.counts["+",default:0],"+",.orange)
+                    metric("全部项目","square.grid.2x2.fill",catalog.items.count,"*",Ink.jade)
+                    metric("收藏","star.fill",catalog.counts["+",default:0],"+",Ink.brass)
                     metric("含附件","paperclip",catalog.counts["files",default:0],"files",.indigo)
                 }
         case .security:
@@ -70,12 +75,12 @@ struct Overview: View {
         case .storage:
                 VStack(alignment:.leading,spacing:8) {
                     HStack {
-                        Text("加密附件").font(.headline)
+                        Label("加密附件",systemImage:"paperclip").font(Ink.heading)
                         Spacer()
                         Text(String(format:"%.1f / 32 MiB", Double(catalog.fileBytes)/1048576)).foregroundStyle(.secondary)
                     }
-                    ProgressView(value:Double(catalog.fileBytes),total:Double(Attachment.combinedLimit))
-                }
+                    ProgressView(value:Double(catalog.fileBytes),total:Double(Attachment.combinedLimit)).tint(Ink.jade)
+                }.padding(16).paperPanel()
         }
     }
     private var actions: some View {
@@ -90,7 +95,7 @@ struct Overview: View {
     }
     var body: some View {
         ScrollView {
-            VStack(alignment:.leading,spacing:19) {
+            VStack(alignment:.leading,spacing:20) {
                 VaultCover(name:name)
                 HStack {
                     Label("保险箱概览",systemImage:"square.grid.2x2")
@@ -106,7 +111,7 @@ struct Overview: View {
                     if !hidden.split(separator:",").contains(Substring(block.rawValue)) { module(block) }
                 }
             }.frame(maxWidth:910).padding(18).frame(maxWidth:.infinity)
-        }.background(Color(nsColor:.windowBackgroundColor))
+        }.background(Ink.page)
     }
 }
 
@@ -140,12 +145,13 @@ struct SearchHeader: View {
                     Button("清空",systemImage:"xmark.circle.fill") { text = ""; focused = true }
                         .buttonStyle(.plain).labelStyle(.iconOnly)
                 }
-            }.padding(9).background(Color.secondary.opacity(0.10),in:RoundedRectangle(cornerRadius:10))
+            }.padding(10).paperPanel(10)
+                .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(focused ? Ink.jade : Color.clear,lineWidth:1.5).allowsHitTesting(false))
             HStack {
                 Button("列表",systemImage:"list.bullet") { cards = false }
-                    .keyboardShortcut("1").help("列表 ⌘1").foregroundStyle(cards ? Color.secondary : Color.teal)
+                    .keyboardShortcut("1").help("列表 ⌘1").foregroundStyle(cards ? Color.secondary : Ink.jade)
                 Button("卡片",systemImage:"square.grid.2x2") { cards = true }
-                    .keyboardShortcut("2").help("卡片 ⌘2").foregroundStyle(cards ? Color.teal : Color.secondary)
+                    .keyboardShortcut("2").help("卡片 ⌘2").foregroundStyle(cards ? Ink.jade : Color.secondary)
                 Text("\(count) 项").foregroundStyle(.secondary).monospacedDigit()
                 Spacer()
                 if timeline {
@@ -159,6 +165,6 @@ struct SearchHeader: View {
                 }.labelStyle(.titleOnly).menuStyle(.borderlessButton).fixedSize()
                 }
             }.font(.callout).labelStyle(.iconOnly).buttonStyle(.plain)
-        }.padding(12)
+        }.padding(12).background(Ink.rail.opacity(0.65))
     }
 }

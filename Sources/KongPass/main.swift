@@ -27,7 +27,7 @@ struct KongPass: App {
                 .frame(minWidth: 900, minHeight: 580)
                 .onDisappear { store.lock() }
         }
-        .defaultSize(width: 1080, height: 680)
+        .defaultSize(width: 1160, height: 740)
         .commands {
             CommandGroup(after: .appInfo) {
                 Button("检查更新…") { updates.check(store) }.disabled(updates.busy || store.busy)
@@ -64,7 +64,7 @@ struct Root: View {
             else { LibraryView(s: store) }
         }
         .id(store.generation)
-        .tint(.teal)
+        .tint(Ink.jade)
         .onAppear {
             let show = openWindow
             store.shortcutReady = Shortcut.shared.install {
@@ -103,15 +103,18 @@ struct Gate: View {
         again = ""
     }
     var body: some View {
-        HStack(spacing:46) {
+        GeometryReader { bounds in
+        ScrollView {
+        HStack(spacing:44) {
             WelcomePanel(s:s)
-            VStack(spacing:15) {
+            VStack(spacing:13) {
+            Image(systemName:"lock.shield.fill").font(.system(size:28)).foregroundStyle(Ink.jade)
             VaultMenu(s:s)
             if let action = s.browserTask, action.valid() {
                 Text("解锁后核对浏览器请求 · " + action.site.origin).font(.callout).foregroundStyle(.teal)
                 Button("取消浏览器请求") { s.browserTask = nil }.buttonStyle(.link)
             }
-            Text(s.restore?.lastPathComponent ?? (creating ? "创建本地保险箱" : "解锁保险箱")).font(.headline).lineLimit(2)
+            Text(s.restore?.lastPathComponent ?? (creating ? "创建本地保险箱" : "解锁保险箱")).font(Ink.heading).foregroundStyle(Ink.type).lineLimit(2)
             SecureField(s.restore == nil ? "主密码" : "备份对应的主密码", text: $pass)
             if creating {
                 SecureField("确认主密码", text: $again)
@@ -161,11 +164,12 @@ struct Gate: View {
                 }.buttonStyle(.link)
             }
             if s.busy { ProgressView().controlSize(.small) }
-            Text("2.4.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("2.5.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:316).padding(26)
-                .background(.regularMaterial,in:RoundedRectangle(cornerRadius:24))
-                .overlay(RoundedRectangle(cornerRadius:24).strokeBorder(Color.teal.opacity(0.2)))
-                .shadow(color:.black.opacity(0.09),radius:22,y:10)
+                .paperPanel(20)
+                .shadow(color:.black.opacity(0.07),radius:18,y:8)
+        }.padding(.vertical,24).frame(maxWidth:.infinity,minHeight:bounds.size.height)
+        }
         }
         .onAppear {
             if let handle = try? FileHandle(forReadingFrom: s.file) {
@@ -177,7 +181,7 @@ struct Gate: View {
         }
         .controlSize(.large).disabled(s.busy)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(LinearGradient(colors: [.teal.opacity(0.10),.clear,.blue.opacity(0.05)], startPoint: .topLeading, endPoint: .bottomTrailing))
+        .background(LinearGradient(colors: [Ink.rail,Ink.page,Ink.paper], startPoint: .topLeading, endPoint: .bottomTrailing))
         .alert("用备份替换「\(s.slot.name)」？", isPresented: $confirm) {
             Button("取消", role: .cancel) {}
             Button("恢复", role: .destructive) { submit() }
@@ -272,7 +276,10 @@ struct LibraryView: View {
                     }
                 }
             }
-            .safeAreaInset(edge: .bottom) {
+            .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
+            .background(Ink.rail)
+            .safeAreaInset(edge: .bottom,spacing:0) {
                 VStack(alignment:.leading, spacing:10) {
                     Button("从备份找回项目…",systemImage:"arrow.down.doc") { pickingBackup = true }
                     Button("保险箱健康…",systemImage:"heart.text.square") { health = true }
@@ -282,8 +289,10 @@ struct LibraryView: View {
                     Button("导出加密备份…",systemImage:"externaldrive") { s.backup() }
                     SettingsLink { Label("偏好设置", systemImage:"gearshape") }
                     Text("闲置 \(Privacy.timeout(minutes)) 分钟自动锁定").font(.caption).foregroundStyle(.secondary)
-                }.buttonStyle(.plain).padding()
-            }.navigationSplitViewColumnWidth(min: 184, ideal: 216, max: 340)
+                }.buttonStyle(.plain).font(.callout).padding(13)
+                    .frame(maxWidth:.infinity,alignment:.leading)
+                    .background(Ink.paper).overlay(alignment:.top) { Divider() }
+            }.navigationSplitViewColumnWidth(min: 196, ideal: 220, max: 340)
         } content: {
             VStack(spacing:0) {
             SearchHeader(s:s,order:$order,text:$query,favorites:$favoritesFirst,cards:$cards,count:rows.count,timeline:timeline) { step in
@@ -306,6 +315,7 @@ struct LibraryView: View {
                 _ = update(changed)
             },remove:{ deleting = $0 })
             }
+            .background(Ink.page)
             .navigationSplitViewColumnWidth(min:240,ideal:cards ? 410 : 326,max:820)
         } detail: {
             if let i = results.selected(selected) {
@@ -320,6 +330,7 @@ struct LibraryView: View {
                 },create:{ create(.login) },migrate:{ importing = true })
             }
         }
+        .toolbarBackground(Ink.rail,for:.windowToolbar)
         .toolbar {
             Button("批量整理",systemImage:"checklist") { batch = true }
                 .disabled(rows.isEmpty).keyboardShortcut("b",modifiers:[.command,.shift]).help("批量整理当前结果 ⇧⌘B")

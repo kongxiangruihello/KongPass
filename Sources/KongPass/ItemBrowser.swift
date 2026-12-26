@@ -49,7 +49,7 @@ struct ItemBrowser: View {
         if s.catalog.reviewIDs.contains(item.id) { Image(systemName:"bell.fill").foregroundStyle(.orange).help("密码复核已到期") }
         if s.catalog.duplicates.contains(item.id) { Image(systemName:"square.on.square").foregroundStyle(.indigo).help("疑似重复账户") }
         if s.audit.flagged.contains(item.id) { Image(systemName:"exclamationmark.triangle").foregroundStyle(.orange).help("请查看安全提示") }
-        if item.star { Image(systemName:"star.fill").foregroundStyle(.orange).help("收藏") }
+        if item.star { Image(systemName:"star.fill").foregroundStyle(Ink.brass).help("收藏") }
     }
     private func title(_ item: Item) -> some View {
         VStack(alignment:.leading,spacing:4) {
@@ -65,7 +65,7 @@ struct ItemBrowser: View {
     private func card(_ item: Item) -> some View {
         let active = selection == item.id
         let shape = RoundedRectangle(cornerRadius:15,style:.continuous)
-        let tint = item.info.type.tint
+        let tint = Ink.jade
         return Button { selection = item.id } label: {
             VStack(alignment:.leading,spacing:12) {
                 HStack { SiteBadge(item:item,side:36); Spacer(); flags(item) }.font(.caption)
@@ -77,7 +77,7 @@ struct ItemBrowser: View {
                     if !(item.info.files ?? []).isEmpty { Image(systemName:"paperclip") }
                 }.font(.caption).foregroundStyle(.secondary)
             }.padding(13).frame(maxWidth:.infinity,alignment:.leading)
-            .background(active ? tint.opacity(scheme == .dark ? 0.24 : 0.12) : Color(nsColor:.controlBackgroundColor),in:shape)
+            .background(active ? tint.opacity(scheme == .dark ? 0.24 : 0.12) : Ink.paper,in:shape)
             .overlay(shape.strokeBorder(active ? tint : Color.secondary.opacity(scheme == .dark ? 0.35 : 0.19),lineWidth:active ? 2 : 1))
             .contentShape(shape)
         }.buttonStyle(.plain).contextMenu { actions(item) }
@@ -93,7 +93,7 @@ struct ItemBrowser: View {
                         LazyVGrid(columns:[GridItem(.adaptive(minimum:184),spacing:12)],spacing:12) {
                             ForEach(rows) { item in card(item).id(item.id) }
                         }.padding(12)
-                    }.background(Color(nsColor:.windowBackgroundColor))
+                    }.background(Ink.page)
                     .onChange(of:selection,initial:true) { _,id in if let id { proxy.scrollTo(id) } }
                 }
             } else {
@@ -103,13 +103,18 @@ struct ItemBrowser: View {
                         SiteBadge(item:item,side:36)
                         title(item)
                         Spacer()
-                        flags(item)
-                    }.padding(.vertical,8).contentShape(Rectangle()).tag(item.id)
+                        flags(item).font(.caption)
+                        if selection == item.id || marked.contains(item.id) {
+                            Image(systemName:"checkmark.circle.fill").font(.caption).accessibilityLabel("已选中")
+                        }
+                    }.padding(.vertical,9).contentShape(Rectangle()).tag(item.id)
+                    .listRowSeparator(.hidden)
                     .contextMenu { actions(item) }
                     .onDrag { s.beginDrag(item.id,selection:marked) } preview: {
                         Label("移动项目",systemImage:"folder").padding(8)
                     }
-                }.onChange(of:selection,initial:true) { _,id in if let id { proxy.scrollTo(id) } }
+                }.listStyle(.inset).scrollContentBackground(.hidden).background(Ink.page)
+                .onChange(of:selection,initial:true) { _,id in if let id { proxy.scrollTo(id) } }
                 }
             }
         }

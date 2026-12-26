@@ -14,13 +14,24 @@ jobs:
         with:
           persist-credentials: false
       - run: bash build.sh
+      - name: Launch in light and dark appearances
+        run: |
+          for mode in Light Dark; do
+            .build/product/KongPass.app/Contents/MacOS/KongPass -AppleInterfaceStyle "$mode" &
+            pid=$!
+            sleep 5
+            kill -0 "$pid"
+            kill "$pid"
+            wait "$pid" || true
+            echo "Launch check passed ($mode)"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: KongPass
           path: dist/*
   publish:
     needs: verify
-    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 2.4.0]')
+    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 2.5.0]')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -30,6 +41,6 @@ jobs:
           name: KongPass
       - run: |
           sha256sum -c SHA256SUMS
-          gh release create v2.4.0 KongPass-2.4.0.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 2.4.0 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。新增浏览器注册与改密密码草稿、单框动态验证码填写、拼音查找及 ⇧⌘K。投影模式同时阻止本机浏览器桥接请求。独立签名未配置，仍采用 GitHub 摘要校验。请在偏好设置重新配置扩展并在 Chrome、Edge 重新加载 2.4.0。建议操作前分别导出加密备份。手动同步仍默认关闭。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
+          gh release create v2.5.0 KongPass-2.5.0.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 2.5.0 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。更新解锁页、首页、侧栏、列表、详情、安全中心、快速访问和偏好设置。沿用 2.4.0 扩展。建议升级前导出加密备份。独立签名未配置，仍采用 GitHub 摘要校验。手动同步仍默认关闭。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
         env:
           GH_TOKEN: ${{ github.token }}
