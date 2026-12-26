@@ -173,7 +173,7 @@ struct Gate: View {
                 }.buttonStyle(.link)
             }
             if s.busy { ProgressView().controlSize(.small) }
-            Text("3.7.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("3.8.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:316).padding(26)
                 .paperPanel(20)
                 .shadow(color:.black.opacity(0.07),radius:18,y:8)
@@ -208,6 +208,7 @@ struct LibraryView: View {
     @State private var moving = false
     @State private var smart: SmartFolder?
     @State private var sourceCategory = ""
+    @State private var cabinetOpen = false
     @State private var walletOpen = false
     @State private var ledger = false
     @State private var nextAsset:Item?
@@ -273,7 +274,7 @@ struct LibraryView: View {
                     Label("重复账户",systemImage:"square.on.square").badge(s.catalog.duplicates.count).tag("duplicates")
                     Label("收藏",systemImage:"star").badge(s.catalog.counts["+",default:0]).tag("+")
                 }
-                AssetNavigation(catalog:s.catalog,wallet:{ walletOpen = true },open:{ ledger = true })
+                AssetNavigation(catalog:s.catalog,cabinet:{ cabinetOpen = true },wallet:{ walletOpen = true },open:{ ledger = true })
                 SmartSection(s:s,filter:$filter,smart:$smart)
                 Section("分类") {
                     ForEach(categories,id: \.self) { name in
@@ -428,6 +429,12 @@ struct LibraryView: View {
         .onChange(of:s.catalog.revision) { marked.removeAll() }
         .sheet(isPresented:$batch) {
             BatchView(s:s,rows:rows,preselected:marked.count > 1 ? marked : [])
+        }
+        .sheet(isPresented:$cabinetOpen,onDismiss:{
+            if let nextAsset, s.box != nil { draft = nextAsset }
+            self.nextAsset = nil
+        }) {
+            CabinetDesk(s:s) { item in nextAsset = item; cabinetOpen = false }
         }
         .sheet(isPresented:$walletOpen,onDismiss:{
             if let nextAsset { draft = nextAsset; self.nextAsset = nil }
