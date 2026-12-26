@@ -47,6 +47,9 @@ struct QueryOptions: View {
             Picker("项目类型",selection:kind) {
                 Text("全部类型").tag("")
                 ForEach(Kind.allCases,id:\.self) { item in Text(item.title).tag("type:" + item.rawValue) }
+                ForEach([AssetFamily.academic,.mail,.device,.subscription],id:\.self) { group in
+                    Text(group.rawValue).tag("type:" + group.rawValue)
+                }
             }
             LazyVGrid(columns:[GridItem(.flexible(),alignment:.leading),GridItem(.flexible(),alignment:.leading)],alignment:.leading) {
                 ForEach(options.indices,id:\.self) { n in

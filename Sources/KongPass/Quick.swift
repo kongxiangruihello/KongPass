@@ -201,7 +201,7 @@ struct Quick: View {
                                 SiteBadge(item:i,side:34)
                                 VStack(alignment:.leading) {
                                     HitLabel(value:i.name,query:query).font(.headline)
-                                    HitLabel(value:i.login.isEmpty ? i.info.type.title : i.login,query:query).foregroundStyle(.secondary)
+                                    HitLabel(value:i.login.isEmpty ? i.assetTitle : i.login,query:query).foregroundStyle(.secondary)
                                 }.lineLimit(1)
                                 Spacer()
                                 if !i.login.isEmpty { Button("用户名") { copy(i.login,i.id) } }

@@ -51,6 +51,20 @@ struct TemplateMenu: View {
     @ObservedObject var s: Store
     let create: (Item)->Void
     var body: some View {
+        Menu("数字资产",systemImage:"square.grid.2x2") {
+            ForEach(AssetFamily.allCases,id:\.self) { family in
+                if family.profiles.count > 1 {
+                    Menu(family.rawValue,systemImage:family.symbol) {
+                        ForEach(family.profiles,id:\.self) { profile in
+                            Button(profile.title) { create(profile.make()) }
+                        }
+                    }
+                } else if let profile = family.profiles.first {
+                    Button(profile.title,systemImage:family.symbol) { create(profile.make()) }
+                }
+            }
+        }
+        Divider()
         if !s.patterns.isEmpty {
             Menu("从模板新建") {
                 ForEach(s.patterns) { pattern in
@@ -73,20 +87,28 @@ struct TemplateMenu: View {
 struct DeadlineEditor: View {
     @Binding var item: Item
     var body: some View {
-        Section("到期提醒") {
-            Toggle("设置到期日期",isOn:Binding(get:{ item.info.expiresOn != nil },set:{ enabled in
-                item.info.expiresOn = enabled ? Calendar.current.date(byAdding:.day,value:90,to:Calendar.current.startOfDay(for:Date())) : nil
-                item.info.advanceDays = enabled ? 30 : nil
+        Section(item.isSubscription ? "续费提醒" : "到期提醒") {
+            Toggle(item.isSubscription ? "设置下次续费日期" : "设置到期日期",isOn:Binding(get:{ item.info.expiresOn != nil },set:{ enabled in
+                let today = Calendar.current.startOfDay(for:Date())
+                if enabled && item.isSubscription {
+                    item.info.expiresOn = today
+                    try? item.advanceRenewal()
+                } else {
+                    item.info.expiresOn = enabled ? Calendar.current.date(byAdding:.day,value:90,to:today) : nil
+                }
+                item.info.advanceDays = enabled ? (item.isSubscription ? 7 : 30) : nil
+                if !enabled { item.info.billing?.anchor = nil }
             }))
             if item.info.expiresOn != nil {
-                DatePicker("到期日",selection:Binding(get:{ item.info.expiresOn ?? Date() },set:{
+                DatePicker(item.isSubscription ? "下次续费" : "到期日",selection:Binding(get:{ item.info.expiresOn ?? Date() },set:{
                     item.info.expiresOn = Calendar.current.startOfDay(for:$0)
+                    item.info.billing?.anchor = nil
                 }),displayedComponents:.date)
                 Picker("开始提醒",selection:Binding(get:{ item.info.advanceDays ?? 30 },set:{ item.info.advanceDays = $0 })) {
                     ForEach([0,7,30,60,90],id:\.self) { n in Text(n == 0 ? "当天" : "提前 \(n) 天").tag(n) }
                 }
             }
-            Text("原有有效期文字保留作参考。孔钥只按这里选定的日期在解锁后提醒。").font(.caption)
+            Text(item.isSubscription ? "仅在订阅启用且保险箱解锁后提醒。续费后请在详情中确认下一期。" : "原有有效期文字保留作参考。孔钥只按这里选定的日期在解锁后提醒。").font(.caption)
         }
     }
 }

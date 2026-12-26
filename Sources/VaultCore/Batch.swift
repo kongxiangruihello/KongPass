@@ -107,7 +107,7 @@ public struct SearchTerm {
     public func accepts(_ i:Item) -> Bool {
         func matches(_ s:String) -> Bool { s.localizedStandardContains(value) }
         switch kind {
-        case "type": return value == i.info.type.rawValue || value == i.info.type.title
+        case "type": return value == i.primaryTypeKey || (i.info.type == .login && value == Kind.login.title) || value == i.assetTitle || value == i.assetFamily?.rawValue
         case "user": return matches(i.login)
         case "site": return matches(i.site) || (i.info.otherSites ?? []).contains(where:matches)
         case "tag": return i.info.tags.contains(where:matches)

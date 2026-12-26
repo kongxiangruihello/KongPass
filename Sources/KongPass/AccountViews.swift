@@ -41,6 +41,10 @@ struct SiteBadge: View {
                         .background(Color.black).overlay(shape.strokeBorder(.white.opacity(0.2)))
                 }
             }.frame(width:side,height:side).clipShape(shape).help(host)
+        } else if let profile = item.info.profile {
+            Image(systemName:profile.family.symbol).font(.system(size:side*0.46,weight:.medium))
+                .foregroundStyle(Ink.jade).frame(width:side,height:side)
+                .background(Ink.jade.opacity(0.11),in:RoundedRectangle(cornerRadius:side*0.27))
         } else { item.info.type.badge(side) }
     }
 }

@@ -164,7 +164,7 @@ struct Gate: View {
                 }.buttonStyle(.link)
             }
             if s.busy { ProgressView().controlSize(.small) }
-            Text("2.7.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("2.8.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:316).padding(26)
                 .paperPanel(20)
                 .shadow(color:.black.opacity(0.07),radius:18,y:8)
@@ -199,6 +199,8 @@ struct LibraryView: View {
     @State private var moving = false
     @State private var smart: SmartFolder?
     @State private var sourceCategory = ""
+    @State private var ledger = false
+    @State private var nextAsset:Item?
     @State private var reviewOpen = false
     @State private var health = false
     @State private var pickingBackup = false
@@ -259,6 +261,7 @@ struct LibraryView: View {
                     Label("重复账户",systemImage:"square.on.square").badge(s.catalog.duplicates.count).tag("duplicates")
                     Label("收藏",systemImage:"star").badge(s.catalog.counts["+",default:0]).tag("+")
                 }
+                AssetNavigation(catalog:s.catalog,open:{ ledger = true })
                 SmartSection(s:s,filter:$filter,smart:$smart)
                 Section("分类") {
                     ForEach(categories,id: \.self) { name in
@@ -268,11 +271,6 @@ struct LibraryView: View {
                 Button("账户检查…",systemImage:"checklist.checked") { reviewOpen = true }
                     .buttonStyle(.plain).keyboardShortcut("i",modifiers:[.command,.shift])
                 SecuritySection(audit:s.audit)
-                Section("类型") {
-                    ForEach(Kind.allCases,id: \.self) { kind in
-                        Label(kind.title,systemImage:kind.symbol).badge(s.catalog.counts["k:" + kind.rawValue,default:0]).tag("k:" + kind.rawValue)
-                    }
-                }
                 if !tags.isEmpty {
                     Section("标签") {
                         ForEach(tags,id: \.self) { t in Label { Text(verbatim:t) } icon: { Image(systemName:"tag.fill").foregroundStyle(accent(t)) }.badge(s.catalog.counts["t:" + t,default:0]).tag("t:" + t) }
@@ -350,7 +348,10 @@ struct LibraryView: View {
             } label: {
                 Label("新建项目",systemImage:"plus")
             } primaryAction: {
-                create(Kind.allCases.first { filter == "k:" + $0.rawValue } ?? .login)
+                if let family = AssetFamily.allCases.first(where:{ $0.key == filter }) {
+                    if family.profiles.count == 1, let profile = family.profiles.first { draft = profile.make() }
+                    else { ledger = true }
+                } else { create(Kind.allCases.first { filter == "k:" + $0.rawValue } ?? .login) }
             }
             .keyboardShortcut("n").help("新建当前类型，点箭头选择其他类型")
             Button("保险箱概览",systemImage:"house") { marked.removeAll(); selected = nil; filter = "*"; query = "" }
@@ -394,6 +395,11 @@ struct LibraryView: View {
         .onChange(of:s.catalog.revision) { marked.removeAll() }
         .sheet(isPresented:$batch) {
             BatchView(s:s,rows:rows,preselected:marked.count > 1 ? marked : [])
+        }
+        .sheet(isPresented:$ledger,onDismiss:{
+            if let nextAsset { draft = nextAsset; self.nextAsset = nil }
+        }) {
+            AssetDesk(s:s,initial:filter) { item in nextAsset = item; ledger = false }
         }
         .sheet(isPresented:$reviewOpen) { ReviewDesk(s:s) }
         .sheet(isPresented:$health) { HealthView(s:s) }

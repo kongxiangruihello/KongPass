@@ -112,6 +112,8 @@ public struct VersionDiff {
     }
     public static func fields(_ a:Item,_ b:Item) -> String {
         var names = [String]()
+        if a.info.profile != b.info.profile { names.append("资料模板") }
+        if a.info.billing != b.info.billing { names.append("订阅费用或续费设置") }
         if a.name != b.name { names.append("名称") }
         if a.login != b.login { names.append("用户名") }
         if !a.password.utf8.elementsEqual(b.password.utf8) { names.append("密码") }

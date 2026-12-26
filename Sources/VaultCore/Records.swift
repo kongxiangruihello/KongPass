@@ -43,6 +43,8 @@ public struct Extra: Codable, Equatable, Identifiable {
     }
 }
 public struct RecordData: Codable, Equatable {
+    public var profile: AssetProfile?
+    public var billing: Billing?
     public var sortRank: Int?
     public var pinned: Bool?
     public var expiresOn: Date?
@@ -84,6 +86,11 @@ extension Item {
         if let seed = info.seed, !seed.isEmpty, OTP(seed) == nil { return "请检查动态验证码密钥或链接" }
         if blank(name) { return "请填写名称" }
         if info.fields.contains(where: { !$0.preset && (blank($0.label) || $0.value.isEmpty) }) { return "请补全或移除空白自定义字段" }
+        if isSubscription { return info.billing?.valid == true ? nil : "请填写有效金额，最多两位小数" }
+        if assetFamily == .device {
+            return info.fields.contains { !blank($0.value) } || !blank(note) ? nil : "请填写设备资料"
+        }
+        if info.profile == .note && !(info.files ?? []).isEmpty { return nil }
         switch info.type {
         case .login: return password.isEmpty ? "请填写密码" : nil
         case .memo: return blank(note) ? "请填写笔记正文" : nil
@@ -92,7 +99,8 @@ extension Item {
     }
     public func included(in filter: String?) -> Bool {
         guard let filter else { return true }
+        if filter.hasPrefix("asset:") { return assetFamily?.key == filter }
         return filter == "*" || (filter == "+" && star) || filter == "c:" + category ||
-            filter == "k:" + info.type.rawValue || info.tags.contains { "t:" + $0 == filter }
+            filter == "k:" + primaryTypeKey || info.tags.contains { "t:" + $0 == filter }
     }
 }

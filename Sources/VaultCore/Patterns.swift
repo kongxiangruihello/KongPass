@@ -6,6 +6,7 @@ extension Kind {
 }
 extension Item {
     public var alertStart: Date? {
+        if isSubscription && info.billing?.active != true { return nil }
         guard info.type.hasDeadline, let end = info.expiresOn else { return nil }
         let days = info.advanceDays ?? 30
         return Calendar.current.date(byAdding:.day,value: -([0,7,30,60,90].contains(days) ? days : 30),to:end)
@@ -19,12 +20,14 @@ public struct ItemPattern: Codable, Identifiable, Equatable {
     public let id: UUID
     public let name: String
     public let kind: Kind
+    public let profile: AssetProfile?
     public let category: String
     public let tags: [String]
     public let fields: [Extra]
     public init(name:String,source:Item) {
         id = UUID()
         self.name = name.trimmingCharacters(in:.whitespacesAndNewlines)
+        profile = source.info.profile
         kind = source.info.type
         category = source.category
         tags = source.info.tags
@@ -36,7 +39,7 @@ public struct ItemPattern: Codable, Identifiable, Equatable {
         }
     }
     public func make() -> Item {
-        var item = Item(kind:kind)
+        var item = profile?.make() ?? Item(kind:kind)
         item.category = category
         item.info.tags = tags
         for f in fields {

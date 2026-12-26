@@ -78,7 +78,7 @@ struct Detail: View {
                     SiteBadge(item:item,side:44)
                     VStack(alignment:.leading,spacing:5) {
                         Text(verbatim:item.name).font(.system(.title2,design:.serif).weight(.semibold)).lineLimit(3)
-                        Text(kind.title + "  ·  " + item.category).foregroundStyle(.secondary)
+                        Text(item.assetTitle == item.category ? item.assetTitle : item.assetTitle + "  ·  " + item.category).foregroundStyle(.secondary)
                     }
                     Spacer()
                     Button(item.isPinned ? "取消置顶" : "置顶",systemImage:item.isPinned ? "pin.fill" : "pin") { s.togglePin(item.id) }
@@ -98,7 +98,8 @@ struct Detail: View {
                     Text((item.info.modifiedAt == nil ? "添加于 " : "修改于 ") + date.formatted(date:.abbreviated,time:.shortened))
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                if kind.hasDeadline { DocumentSummary(s:s,item:item,edit:edit) }
+                if item.isSubscription { RenewalSummary(s:s,item:item,edit:edit) }
+                else if kind.hasDeadline { DocumentSummary(s:s,item:item,edit:edit) }
                 if kind == .login {
                     ImportantControl(s:s,item:item)
                     AccountStatus(s:s,item:item,edit:edit)
@@ -120,7 +121,7 @@ struct Detail: View {
                     ForEach(item.info.otherSites ?? [],id:\.self) { site in
                         ValueRow(store:s,label:"关联网站",value:site)
                     }
-                    if kind == .memo { ValueRow(store:s,label:"笔记正文",value:item.note,secret:true) }
+                    if kind == .memo && !item.note.isEmpty { ValueRow(store:s,label:"笔记正文",value:item.note,secret:true) }
                     ForEach(item.info.fields) { f in
                         if !f.value.isEmpty { ValueRow(store:s,label:f.label,value:f.value,secret:f.secret) }
                     }
@@ -205,7 +206,7 @@ struct Editor: View {
             HStack {
                 kind.badge(36)
                 VStack(alignment:.leading,spacing:4) {
-                    Text((s.catalog.item(item.id) == nil ? "新建" : "编辑") + kind.title)
+                    Text((s.catalog.item(item.id) == nil ? "新建" : "编辑") + item.assetTitle)
                         .font(.system(.title3,design:.serif).weight(.semibold))
                     Label(s.slot.name,systemImage:"lock.fill").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
@@ -214,6 +215,7 @@ struct Editor: View {
             }.vaultHeading(kind.tint).padding(.horizontal,16).padding(.top,12)
             Form {
                 Section {
+                    if item.info.profile == nil { ProfileUpgrade(item:$item) }
                     TextField("名称",text:$item.name)
                     if kind == .login {
                         loginFields
@@ -229,7 +231,7 @@ struct Editor: View {
                     }
                     if kind == .login && Site(item.site,saved:true) != nil { IconPicker(item:$item) }
                     if kind == .memo {
-                        TextField("笔记正文",text:$item.note,axis:.vertical).lineLimit(6...16).autocorrectionDisabled()
+                        TextField(item.assetFamily == .device ? "设备备注（可选）" : "笔记正文",text:$item.note,axis:.vertical).lineLimit(6...16).autocorrectionDisabled()
                     }
                     ForEach($item.info.fields) { $field in
                         if field.preset {
@@ -238,6 +240,7 @@ struct Editor: View {
                         }
                     }
                 }
+                if item.isSubscription { BillingEditor(item:$item) }
                 if kind.hasDeadline { DeadlineEditor(item:$item) }
                 if kind == .login {
                     Section("密码复核提醒") {

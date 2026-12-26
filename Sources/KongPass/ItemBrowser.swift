@@ -55,7 +55,7 @@ struct ItemBrowser: View {
     private func title(_ item: Item) -> some View {
         VStack(alignment:.leading,spacing:4) {
             HitLabel(value:item.name,query:query).font(.headline)
-            HitLabel(value:item.login.isEmpty ? item.info.type.title + " · " + item.category : item.login,query:query)
+            HitLabel(value:item.login.isEmpty ? item.assetTitle == item.category ? item.assetTitle : item.assetTitle + " · " + item.category : item.login,query:query)
                 .font(.callout).foregroundStyle(.secondary)
             if let rank = item.info.sortRank { Text("序号 \(rank)").font(.caption).foregroundStyle(.secondary) }
             if let timeline, let date = timeline == "added" ? item.info.addedAt : item.info.modifiedAt {

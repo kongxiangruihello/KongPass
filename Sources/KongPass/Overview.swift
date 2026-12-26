@@ -38,7 +38,7 @@ struct Overview: View {
                 if !catalog.expiring.isEmpty {
                     Button { filter("expiry") } label: {
                         HStack {
-                            Label("证件、银行卡与授权",systemImage:"calendar.badge.clock")
+                            Label("到期与续费提醒",systemImage:"calendar.badge.clock")
                             Spacer()
                             Text("\(catalog.expiring.count) 项临近或已到期")
                         }.padding(12).background(.orange.opacity(0.1),in:RoundedRectangle(cornerRadius:12))

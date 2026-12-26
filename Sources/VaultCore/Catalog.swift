@@ -114,7 +114,8 @@ public struct Catalog {
             }
             groups.insert(i.category)
             tally["c:" + i.category,default:0] += 1
-            tally["k:" + i.info.type.rawValue,default:0] += 1
+            tally["k:" + i.primaryTypeKey,default:0] += 1
+            if let key = i.assetFamily?.key { tally[key,default:0] += 1 }
             if i.star { tally["+",default:0] += 1 }
             if !(i.info.files ?? []).isEmpty { tally["files",default:0] += 1 }
             for tag in Set(i.info.tags) {
