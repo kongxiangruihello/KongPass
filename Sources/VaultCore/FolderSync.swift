@@ -10,6 +10,12 @@ public struct Difference: Identifiable {
     public let remote: Item?
     public let conflict: Bool
     public let suggestion: Decision
+    public var removesItem:Bool {
+        !conflict && (suggestion == .local ? local == nil : remote == nil)
+    }
+    public var addsItem:Bool {
+        !conflict && !removesItem && (local == nil || remote == nil)
+    }
     public var summary: String {
         if conflict { return "两版不同，请选择" }
         if suggestion == .local { return local == nil ? "本机已删除，传递删除" : remote == nil ? "发出新增" : "发出修改" }
@@ -88,6 +94,32 @@ public struct FolderSession {
     public let peer: UUID?
     public let merge: Merge
     public let initial: Bool
+    public let recovering: Bool
+    public let paired: Bool
+    public let localChanged: Bool
+    public let peerChanged: Bool
+    private let ticket:URL
+    public var peerDigest:Data? {
+        guard let peer, let data = captured[peer] else { return nil }
+        return Data(SHA256.hash(data:data))
+    }
+    public var needsSync:Bool { recovering || localChanged || peerChanged }
+    public func allowsQuick(protected:Set<UUID>,automatic:Bool) -> Bool {
+        guard paired, !recovering else { return false }
+        return merge.differences.allSatisfy { diff in
+            !diff.conflict && !diff.removesItem && !protected.contains(diff.id) && (!automatic || diff.addsItem)
+        }
+    }
+    public func finishJournal() { try? FileManager.default.removeItem(at:ticket) }
+    private struct Pending:Codable {
+        let device:UUID
+        let peer:UUID?
+        let digest:Data
+        let previous:Data?
+    }
+    private static func key(_ box:Box) -> SymmetricKey {
+        HKDF<SHA256>.deriveKey(inputKeyMaterial:box.key,salt:box.salt,info:Data("KongPass.sync.journal.v1".utf8),outputByteCount:32)
+    }
     private let captured: [UUID:Data]
     private let state: URL
     private let source: Data
@@ -96,6 +128,8 @@ public struct FolderSession {
     }
     private static func files(_ folder:URL) throws -> [UUID:Data] {
         let fm = FileManager.default
+        let dir = try folder.resourceValues(forKeys:[.isDirectoryKey,.isSymbolicLinkKey])
+        guard dir.isDirectory == true, dir.isSymbolicLink != true else { throw SyncIssue.unavailable }
         let entries = try fm.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil)
         var table = [UUID:Data]()
         for url in entries {
@@ -106,20 +140,48 @@ public struct FolderSession {
             let attributes = try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.ubiquitousItemHasUnresolvedConflictsKey,.ubiquitousItemDownloadingStatusKey])
             guard attributes.isRegularFile == true, attributes.isSymbolicLink != true,
                   attributes.ubiquitousItemHasUnresolvedConflicts != true,
-                  attributes.ubiquitousItemDownloadingStatus != .notDownloaded else { throw SyncIssue.unavailable }
+                  attributes.ubiquitousItemDownloadingStatus != .notDownloaded, attributes.ubiquitousItemDownloadingStatus != .downloaded else { throw SyncIssue.unavailable }
             table[id] = try Disk.read(url)
         }
         return table
     }
+    // Compare ciphertext before opening either shared vault on a timer.
+    public static func changed(folder:URL,device:UUID,peer:UUID?,source:Data,digest:Data,peerDigest:Data?) throws -> Bool {
+        let table = try files(folder)
+        guard let mine = table[device], Data(SHA256.hash(data:mine)) == digest else { throw SyncIssue.missing }
+        if let peer {
+            guard let other = table[peer] else { throw SyncIssue.missing }
+            return mine != source || Data(SHA256.hash(data:other)) != peerDigest
+        }
+        return table.count > 1 || mine != source
+    }
     public init(folder:URL,device:UUID,expectedPeer:UUID?,connected:Bool,
-                local:URL,source:Data,box:Box,items:[Item],expectedDigest:Data? = nil) throws {
+                local:URL,source:Data,box:Box,items:[Item],expectedDigest:Data? = nil,expectedPeerDigest:Data? = nil) throws {
         self.folder = folder
-        self.device = device
         self.source = source
         let directory = local.deletingLastPathComponent()
         let dest = folder.resolvingSymlinksInPath().standardizedFileURL.path + "/"
         guard !dest.hasPrefix(directory.resolvingSymlinksInPath().standardizedFileURL.path + "/") else { throw SyncIssue.unavailable }
         let table = try Self.files(folder)
+        let binding = Data(dest.utf8) + box.salt
+        let suffix = SHA256.hash(data:binding).map { String(format:"%02x",$0) }.joined()
+        let journal = directory.appendingPathComponent("SyncPending-" + suffix + ".bin")
+        ticket = journal
+        var actual = device
+        let pending = FileManager.default.fileExists(atPath:journal.path)
+        if pending {
+            let bytes = try Attachment.boundedRead(journal,limit:4096)
+            let clear = try AES.GCM.open(AES.GCM.SealedBox(combined:bytes),using:Self.key(box),authenticating:binding)
+            let entry = try JSONDecoder().decode(Pending.self,from:clear)
+            guard !connected || entry.device == device else { throw SyncIssue.missing }
+            if let required = entry.peer, table[required] == nil { throw SyncIssue.missing }
+            let found = table[entry.device].map { Data(SHA256.hash(data:$0)) }
+            guard found == entry.digest || found == entry.previous else { throw SyncIssue.changed }
+            actual = entry.device
+        }
+        let device = actual
+        self.device = actual
+        recovering = pending
         captured = table
         initial = table.isEmpty
         let others = table.keys.filter { $0 != device }
@@ -127,26 +189,37 @@ public struct FolderSession {
         peer = others.first
         guard !connected || table[device] != nil,
               expectedPeer == nil || expectedPeer == peer else { throw SyncIssue.missing }
-        if let expectedDigest {
+        if let expectedDigest, !pending {
             guard let mine = table[device], Data(SHA256.hash(data:mine)) == expectedDigest else { throw SyncIssue.missing }
         }
+        paired = connected && expectedPeer != nil && expectedPeerDigest != nil && !pending
+        localChanged = table[device] != source
         let cache = directory.appendingPathComponent("Sync-" + device.uuidString + ".kongpass")
         state = cache
         var remote = [Item](), baseline: [Item]?
         do {
             if let mine = table[device] { _ = try box.open(mine) }
             if let peer, let file = table[peer] { remote = try box.open(file) }
-            if expectedPeer != nil {
+            if let expectedPeer, !pending {
                 guard FileManager.default.fileExists(atPath:cache.path) else { throw SyncIssue.missing }
-                baseline = try box.open(Disk.read(cache))
+                let base = try Disk.read(cache)
+                if let expectedPeerDigest, Data(SHA256.hash(data:base)) != expectedPeerDigest { throw SyncIssue.missing }
+                baseline = try box.open(base)
+                peerChanged = table[expectedPeer] != base
+            } else {
+                peerChanged = peer != nil
             }
         } catch let e as SyncIssue { throw e }
           catch { throw SyncIssue.foreign }
         merge = Merge(local:items,remote:remote,baseline:baseline)
     }
-    public func commit(box:Box,local:URL,choices:[UUID:Decision]) throws -> (Data,[Item]) {
+    public func commit(box:Box,local:URL,choices:[UUID:Decision],journal:Bool = false) throws -> (Data,[Item]) {
         let items = try merge.resolve(choices)
-        let result = try box.seal(items)
+        // An acknowledgement must not produce another random ciphertext on the shared drive.
+        let result:Data
+        if let own = captured[device], own == source, merge.differences.isEmpty {
+            result = source
+        } else { result = try box.seal(items) }
         guard try Disk.read(local) == source else { throw SyncIssue.changed }
         let directory = local.deletingLastPathComponent()
         let backup = directory.appendingPathComponent("BeforeSync-" + UUID().uuidString + ".kongpass")
@@ -160,9 +233,18 @@ public struct FolderSession {
                 try Disk.checkedCopy(source,to:backup)
                 let output = Self.path(dest,device)
                 do {
-                    try Disk.commit(result,to:output,replacing:captured[device])
+                    if journal {
+                        let prior = captured[device].map { Data(SHA256.hash(data:$0)) }
+                        let entry = Pending(device:device,peer:peer,digest:Data(SHA256.hash(data:result)),previous:prior)
+                        let binding = Data((folder.resolvingSymlinksInPath().standardizedFileURL.path + "/").utf8) + box.salt
+                        guard let bytes = try AES.GCM.seal(JSONEncoder().encode(entry),using:Self.key(box),authenticating:binding).combined else { throw Failure.invalid }
+                        try bytes.write(to:ticket,options:.atomic)
+                        guard try Attachment.boundedRead(ticket,limit:4096) == bytes else { throw Failure.changed }
+                    }
+                    if captured[device] != result { try Disk.commit(result,to:output,replacing:captured[device]) }
                     guard try Disk.read(output) == result else { throw SyncIssue.storage }
-                    try Disk.commit(result,to:local,replacing:source)
+                    if result != source { try Disk.commit(result,to:local,replacing:source) }
+                    guard try Disk.read(local) == result else { throw SyncIssue.storage }
                     if let peer, let prior = captured[peer] {
                         try prior.write(to:state,options:.atomic)
                         guard try Disk.read(state) == prior else { throw SyncIssue.storage }

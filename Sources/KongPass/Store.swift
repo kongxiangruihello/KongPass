@@ -241,6 +241,7 @@ import VaultCore
         return "folder." + Data(tag).base64EncodedString()
     }
     func lock() {
+        resetChecks()
         backupPlan = nil
         backupStatus = ""
         retryAfter = .distantPast
@@ -379,6 +380,7 @@ import VaultCore
                 }
                 backupPlan = UserDefaults.standard.data(forKey:planKey(b)).flatMap { try? JSONDecoder().decode(BackupPlan.self,from:$0) }
                 box = b
+                if source != nil { configureChecks(monitor:false,automatic:false) }
                 if PendingSave.pending(base) {
                     PendingSave.finish(base)
                     message("上次保存未正常结束，当前库已验证。可在历史版本中核对保存前的项目。")
@@ -527,6 +529,59 @@ import VaultCore
             return true
         } catch { return false }
     }
+    @Published private(set) var syncHint = ""
+    @Published private(set) var checkingFolder = false
+    private var checkingID = UUID()
+    private func resetChecks() {
+        checkingID = UUID()
+        checkingFolder = false
+        syncHint = ""
+    }
+    func configureChecks(monitor:Bool,automatic:Bool) {
+        guard let box, var c = connection, c.enabled, !syncing else { return }
+        c.monitor = monitor
+        c.automatic = monitor && automatic && c.peer != nil && c.peerDigest != nil
+        resetChecks()
+        try? remember(c,for:box)
+        objectWillChange.send()
+    }
+    private var canCheck:Bool {
+        box != nil && !syncing && !busy && !copyingBackup && !updating && !presenting &&
+        browserTask == nil && NSApp.modalWindow == nil && !NSApp.windows.contains { $0.attachedSheet != nil }
+    }
+    func checkFolder() {
+        guard canCheck, !checkingFolder, let snapshot, let c = connection, c.enabled, c.monitor == true else { return }
+        let id = UUID()
+        checkingID = id
+        checkingFolder = true
+        let token = generation
+        Task {
+            defer { if checkingID == id { checkingFolder = false } }
+            do {
+                let changed = try await Task.detached(priority:.utility) {
+                    try FolderSession.changed(folder:c.folder,device:c.device,peer:c.peer,source:snapshot,digest:c.digest,peerDigest:c.peerDigest)
+                }.value
+                guard token == generation, id == checkingID, self.snapshot == snapshot, canCheck else { return }
+                if !changed { syncHint = ""; return }
+                let plan = try await previewSync(c.folder)
+                guard token == generation, id == checkingID, canCheck else { return }
+                guard plan.needsSync else { syncHint = ""; return }
+                if c.automatic == true, !reviewUnavailable, plan.allowsQuick(protected:review.important,automatic:true) {
+                    try await commitSync(plan,choices:[:],mode:"自动")
+                    if token == generation { message("本机已同步，请等待云盘传输") }
+                    return
+                }
+                let hint = plan.recovering ? "同步中断，请核对" :
+                    plan.merge.differences.contains(where:{ $0.conflict }) ? "同步冲突待处理" :
+                    plan.peerChanged ? "另一台有新版本" : "本机有待同步内容"
+                if hint != syncHint { message(hint + " · 点击侧栏同步查看") }
+                syncHint = hint
+            } catch {
+                guard token == generation, id == checkingID else { return }
+                syncHint = "检查同步文件夹"
+            }
+        }
+    }
     private func syncKey(_ b: Box) -> String { slot.syncKey(b.salt) }
     var connection: Connection? {
         guard let box, let data = UserDefaults.standard.data(forKey:syncKey(box)) else { return nil }
@@ -537,7 +592,10 @@ import VaultCore
     }
     func disableSync() {
         guard !syncing, var c = connection, let box else { return }
+        resetChecks()
         c.enabled = false
+        c.automatic = false
+        c.monitor = false
         try? remember(c,for:box)
     }
     func previewSync(_ folder: URL) async throws -> FolderSession {
@@ -551,32 +609,62 @@ import VaultCore
         let plan = try await Task.detached {
             try FolderSession(folder:folder,device:known?.device ?? UUID(),expectedPeer:known?.peer,
                               connected:known != nil,local:local,source:snapshot,box:box,items:records,
-                              expectedDigest:known?.digest)
+                              expectedDigest:known?.digest,expectedPeerDigest:known?.peerDigest)
         }.value
         guard token == generation, self.snapshot == snapshot else { throw SyncIssue.changed }
         return plan
     }
-    func commitSync(_ plan: FolderSession, choices:[UUID:Decision]) async throws {
+    func commitSync(_ plan: FolderSession, choices:[UUID:Decision],mode:String = "手动") async throws {
         guard let box, let snapshot, !syncing, !busy, !updating else { throw SyncIssue.changed }
+        if mode != "手动" {
+            guard plan.allowsQuick(protected:review.important,automatic:mode == "自动") else { throw SyncIssue.changed }
+        }
+        let previous = connection
+        let same = previous?.device == plan.device && previous?.enabled == true
+        resetChecks()
         syncing = true
         defer { syncing = false }
         let token = generation
         let local = file
         let root = base
         guard !reviewUnavailable, review.permits(items,replacingWith:try plan.merge.resolve(choices)) else { throw SyncIssue.changed }
+        do {
         let outcome = try await Task.detached {
             let archive = Recovery(root:root,box:box)
             let saved = try archive.checkpoint(snapshot)
-            let (bytes,items) = try plan.commit(box:box,local:local,choices:choices)
+            let (bytes,items) = try plan.commit(box:box,local:local,choices:choices,journal:true)
             try? archive.trim(keeping:saved)
-            return (bytes,Catalog(items),Data(SHA256.hash(data:bytes)))
+            return (bytes,Catalog(items),Data(SHA256.hash(data:bytes)),plan.peerDigest)
         }.value
-        try remember(Connection(folder:plan.folder,device:plan.device,peer:plan.peer,date:Date(),
-                                digest:outcome.2,enabled:true),for:box)
+        var next = Connection(folder:plan.folder,device:plan.device,peer:plan.peer,date:Date(),
+                              digest:outcome.2,enabled:true)
+        next.peerDigest = outcome.3
+        next.monitor = same && previous?.monitor == true
+        next.automatic = same && previous?.automatic == true && !plan.recovering
+        next.history = previous?.history
+        let diffs = plan.merge.differences
+        next.record((plan.recovering ? "恢复" : mode) + " · 差异 \(diffs.count) 项，冲突 \(diffs.filter { $0.conflict }.count) 项")
+        try remember(next,for:box)
+        plan.finishJournal()
         guard generation == token else { return }
         self.snapshot = outcome.0
         catalog = outcome.1
         clear()
+        } catch {
+            if same, var c = previous {
+                c.automatic = false
+                c.record(mode + " · 未完成，需重新预览")
+                try? remember(c,for:box)
+            }
+            if generation == token {
+                syncHint = "同步中断，请核对"
+                if (error as? SyncIssue) == .partial {
+                    lock()
+                    gateNotice = "同步写入中断。请解锁后打开同步，重新预览核对。"
+                }
+            }
+            throw error
+        }
     }
     func backup() {
         let token = generation

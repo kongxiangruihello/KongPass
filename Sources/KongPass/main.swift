@@ -78,7 +78,7 @@ struct Root: View {
         }
         .onDisappear { if let monitor { NSEvent.removeMonitor(monitor) } }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in store.tick() }
-        .onReceive(Timer.publish(every:60,on:.main,in:.common).autoconnect()) { _ in store.tick(); store.scheduledBackup() }
+        .onReceive(Timer.publish(every:60,on:.main,in:.common).autoconnect()) { _ in store.tick(); store.scheduledBackup(); store.checkFolder() }
         .onReceive(workspace.publisher(for: NSWorkspace.willSleepNotification)) { _ in store.lock() }
         .onReceive(workspace.publisher(for: NSWorkspace.screensDidSleepNotification)) { _ in store.lock() }
         .onReceive(workspace.publisher(for: NSWorkspace.sessionDidResignActiveNotification)) { _ in store.lock() }
@@ -164,7 +164,7 @@ struct Gate: View {
                 }.buttonStyle(.link)
             }
             if s.busy { ProgressView().controlSize(.small) }
-            Text("2.6.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("2.7.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:316).padding(26)
                 .paperPanel(20)
                 .shadow(color:.black.opacity(0.07),radius:18,y:8)
@@ -287,7 +287,10 @@ struct LibraryView: View {
                     Button("从备份找回项目…",systemImage:"arrow.down.doc") { pickingBackup = true }
                     Button("保险箱健康…",systemImage:"heart.text.square") { health = true }
                     Button("备份与恢复…",systemImage:"clock.arrow.circlepath") { recovering = true }
-                    Button("手动同步…",systemImage:"arrow.triangle.2.circlepath") { syncSheet = true }
+                    Button(action:{ syncSheet = true }) {
+                        Label(s.syncing ? "正在同步…" : s.syncHint.isEmpty ? "文件夹同步…" : s.syncHint,systemImage:s.syncHint.isEmpty ? "arrow.triangle.2.circlepath" : "exclamationmark.circle.fill")
+                            .foregroundStyle(s.syncHint.isEmpty ? Ink.type : Ink.brass)
+                    }.disabled(s.syncing)
                     Button("导入账户 CSV…",systemImage:"square.and.arrow.down") { importing = true }
                     Button("导出加密备份…",systemImage:"externaldrive") { s.backup() }
                     SettingsLink { Label("偏好设置", systemImage:"gearshape") }

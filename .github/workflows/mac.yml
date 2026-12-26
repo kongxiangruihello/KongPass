@@ -31,7 +31,7 @@ jobs:
           path: dist/*
   publish:
     needs: verify
-    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 2.6.0]')
+    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 2.7.0]')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -41,6 +41,6 @@ jobs:
           name: KongPass
       - run: |
           sha256sum -c SHA256SUMS
-          gh release create v2.6.0 KongPass-2.6.0.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 2.6.0 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。新增账户检查（⇧⌘I）、同站和重复分组、密码整改进度、重要账户本机防误删、可选查看记录及自定义规则。规则与进度仅在本机加密保存。沿用 2.4.0 扩展。建议升级前导出加密备份。独立签名未配置，仍采用 GitHub 摘要校验。手动同步仍默认关闭。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
+          gh release create v2.7.0 KongPass-2.7.0.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 2.7.0 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。新增文件夹变化提醒、一键同步、差异汇总、同步历史与中断恢复预览。自动同步仅处理无冲突新增和状态确认，默认关闭。两台 Mac 均请先备份并更新。沿用 2.4.0 扩展。建议升级前导出加密备份。独立签名未配置，仍采用 GitHub 摘要校验。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
         env:
           GH_TOKEN: ${{ github.token }}
