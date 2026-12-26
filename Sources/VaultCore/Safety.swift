@@ -130,11 +130,13 @@ public struct Attachment: Codable, Equatable, Identifiable {
         return try Attachment(name:url.lastPathComponent,bytes:input)
     }
     public static func boundedRead(_ url: URL,limit:Int) throws -> Data {
+        var url = url
+        url.removeAllCachedResourceValues()
         let attrs = try url.resourceValues(forKeys:[.isRegularFileKey,.fileSizeKey,.isSymbolicLinkKey])
         guard attrs.isRegularFile == true, attrs.isSymbolicLink != true, let size = attrs.fileSize, size <= limit else { throw Failure.tooLarge }
         let f = try FileHandle(forReadingFrom:url)
         defer { try? f.close() }
-        let content = try f.read(upToCount:limit+1) ?? Data()
+        let content = try f.read(upToCount:size+1) ?? Data()
         guard content.count == size else { throw Failure.changed }
         return content
     }

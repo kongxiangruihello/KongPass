@@ -3,12 +3,15 @@ import SwiftUI
 import VaultCore
 
 @MainActor final class Updates: ObservableObject {
-    static let current = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.9.0"
+    static let current = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "2.0.0"
     @Published var busy = false
     @Published var status = ""
     @Published var stage = 0
     @Published var received: Int64 = 0
     @Published var total: Int64 = 1
+    @Published var rate: Int64 = 0
+    private var started = 0.0
+    private var transferID = UUID()
     @Published var targetVersion = ""
     private var panel: NSPanel?
     func showProgress(_ version: String, size: Int) {
@@ -16,8 +19,11 @@ import VaultCore
         stage = 0
         total = Int64(size)
         received = 0
+        rate = 0
+        transferID = UUID()
+        started = ProcessInfo.processInfo.systemUptime
         status = "正在下载安装包…"
-        let p = NSPanel(contentRect:NSRect(x:0,y:0,width:450,height:195),styleMask:[.titled],backing:.buffered,defer:false)
+        let p = NSPanel(contentRect:NSRect(x:0,y:0,width:450,height:217),styleMask:[.titled],backing:.buffered,defer:false)
         p.title = "KongPass 软件更新"
         p.level = .floating
         p.hidesOnDeactivate = false
@@ -69,11 +75,15 @@ import VaultCore
                 }
                 guard let asset = next.package else { throw Failure.invalid }
                 status = "可更新至 " + next.version
-                guard !store.busy, !store.syncing, !NSApp.windows.contains(where: { $0.attachedSheet != nil }) else {
+                guard !store.busy, !store.syncing, !store.copyingBackup, !NSApp.windows.contains(where: { $0.attachedSheet != nil }) else {
                     status += "。请完成当前操作再检查更新。"
                     return
                 }
                 guard alert(status,"从 GitHub 下载自用测试版，校验后替换应用并重新启动。请先保存编辑。未做 Apple 公证。",action:"下载并安装") else { return }
+                guard !store.busy, !store.syncing, !store.copyingBackup else {
+                    status = "请在当前操作完成后重新检查更新。"
+                    return
+                }
                 installing = true
                 store.lock()
                 store.updating = true
@@ -85,19 +95,22 @@ import VaultCore
                 }
                 showProgress(next.version,size:asset.size)
                 let source = URL(string:"https://github.com/\(repo)/releases/download/\(next.tag_name)/\(asset.name)")!
+                let token = transferID
                 let transfer = Transfer(asset.size) { [weak self] bytes in
                     Task { @MainActor in
-                        guard let self, self.stage == 0 else { return }
-                        self.received = max(self.received,bytes)
+                        guard let self, self.stage == 0, self.transferID == token, bytes > self.received else { return }
+                        self.received = bytes
+                        let elapsed = ProcessInfo.processInfo.systemUptime - self.started
+                        if elapsed > 0.25 { self.rate = Int64(Double(bytes)/elapsed) }
                     }
                 }
                 let (temp,reply) = try await transfer.fetch(source)
                 defer { try? FileManager.default.removeItem(at:temp) }
                 advance(1)
-                guard (reply as? HTTPURLResponse)?.statusCode == 200, reply.url?.scheme == "https",
-                      let host = reply.url?.host, ["github.com","release-assets.githubusercontent.com","objects.githubusercontent.com"].contains(host),
-                      try temp.resourceValues(forKeys:[.fileSizeKey]).fileSize == asset.size,
-                      asset.verify(try Data(contentsOf:temp)) else { throw Failure.invalid }
+                guard (reply as? HTTPURLResponse)?.statusCode == 200, let finalURL = reply.url,
+                      Release.downloadURL(finalURL) else { throw Failure.invalid }
+                let valid = try await Task.detached { try asset.verifyFile(temp) }.value
+                guard valid else { throw Failure.invalid }
                 let target = Bundle.main.bundleURL
                 let backup = try await Task.detached {
                     try Installer.install(temp, at:target, version:next.version) { step in
@@ -115,7 +128,8 @@ import VaultCore
                     throw error
                 }
             } catch {
-                status = installing ? "未能完成更新。请检查应用目录写入权限、网络和系统安全提示。若已替换，旧版会自动恢复或保留为 .bak 文件。" : "检查失败，请检查网络或稍后再试。"
+                let phase = ["下载","安装包校验","解压","应用验证","应用替换","重新启动"][stage]
+                status = installing ? phase + "未完成。请检查应用目录写入权限、网络和系统安全提示。若已替换，旧版会自动恢复或保留为 .bak 文件。" : "检查失败，请检查网络或稍后再试。"
                 if !automatic || installing { _ = alert("KongPass 更新",status) }
             }
         }

@@ -47,7 +47,8 @@ public struct Catalog {
     private static func fold(_ s: String) -> String {
         s.folding(options:[.caseInsensitive,.diacriticInsensitive,.widthInsensitive],locale:Locale.current)
     }
-    public init(_ list: [Item], now: Date = Date()) {
+    public init(_ list: [Item], now: Date = Date(), reusing previous: Catalog? = nil) {
+        var stableOrder = previous?.items.count == list.count
         var sites = [String:[Int]]()
         var firstSite = [String:Int]()
         var due = Set<UUID>(), deadlines = Set<UUID>()
@@ -78,6 +79,10 @@ public struct Catalog {
             }
             let account = AccountKey(i)
             if i.info.type == .login {
+                if let updated = i.lastPasswordRecord {
+                    let anniversary = updated.addingTimeInterval(365*86400)
+                    if anniversary > now { upcoming = min(upcoming ?? anniversary,anniversary) }
+                }
                 if let date = i.info.reviewOn {
                     if date <= now { due.insert(i.id) }
                     else { upcoming = min(upcoming ?? date,date) }
@@ -102,6 +107,14 @@ public struct Catalog {
                 labels.insert(tag)
                 tally["t:" + tag,default:0] += 1
             }
+            if let previous, let prior = previous.byID[i.id] {
+                let old = previous.items[prior]
+                if prior != n || i.isPinned != old.isPinned || i.name != old.name { stableOrder = false }
+                if i.searchable == old.searchable {
+                    fields.append(previous.text[prior])
+                    continue
+                }
+            } else { stableOrder = false }
             fields.append(Self.fold(i.searchable.joined(separator:"\u{1f}")).precomposedStringWithCanonicalMapping as NSString)
         }
         origins = sites
@@ -119,10 +132,15 @@ public struct Catalog {
         tags = labels.sorted()
         text = fields
         counts = tally
-        let sorted = list.indices.sorted { a,b in
-            if list[a].isPinned != list[b].isPinned { return list[a].isPinned }
-            let cmp = list[a].name.localizedStandardCompare(list[b].name)
-            return cmp == .orderedSame ? a < b : cmp == .orderedAscending
+        let sorted: [Int]
+        if stableOrder, let previous {
+            sorted = previous.alphabetical
+        } else {
+            sorted = list.indices.sorted { a,b in
+                if list[a].isPinned != list[b].isPinned { return list[a].isPinned }
+                let cmp = list[a].name.localizedStandardCompare(list[b].name)
+                return cmp == .orderedSame ? a < b : cmp == .orderedAscending
+            }
         }
         homePins = Array(sorted.lazy.prefix(while:{ list[$0].isPinned }).filter { list[$0].info.type == .login }.prefix(6).map { list[$0].id })
         homeStars = Array(sorted.lazy.filter { list[$0].star && !list[$0].isPinned && list[$0].info.type == .login }.prefix(6).map { list[$0].id })

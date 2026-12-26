@@ -51,6 +51,52 @@ func readSite() throws -> (Site,String) {
     @objc func changed(_ sender: NSPopUpButton) { button.isEnabled = sender.indexOfSelectedItem > 0 }
 }
 
+@MainActor final class AccountPicker: NSObject, NSSearchFieldDelegate {
+    let container = NSView()
+    let menu = NSPopUpButton(frame:NSRect(x:0,y:0,width:398,height:29),pullsDown:false)
+    let search = NSSearchField(frame:NSRect(x:0,y:36,width:398,height:26))
+    let button: NSButton
+    let accounts: [Item]
+    private var indices = [Int]()
+    init(_ matches:[Item],_ confirm:NSButton) {
+        accounts = matches
+        button = confirm
+        super.init()
+        container.frame = NSRect(x:0,y:0,width:398,height:matches.count > 1 ? 64 : 30)
+        container.addSubview(menu)
+        menu.target = self
+        menu.action = #selector(changed(_:))
+        if matches.count > 1 {
+            search.placeholderString = "按用户名、名称或分类搜索"
+            search.delegate = self
+            container.addSubview(search)
+        }
+        rebuild()
+    }
+    var selection: Item? {
+        let n = menu.indexOfSelectedItem - (accounts.count > 1 ? 1 : 0)
+        guard indices.indices.contains(n) else { return nil }
+        return accounts[indices[n]]
+    }
+    func controlTextDidChange(_ obj:Notification) { rebuild() }
+    @objc private func changed(_ sender:NSPopUpButton) { button.isEnabled = selection != nil }
+    private func rebuild() {
+        menu.removeAllItems()
+        indices = Site.choiceIndices(accounts,query:search.stringValue)
+        if accounts.count > 1 {
+            menu.addItem(withTitle:indices.isEmpty ? "未找到匹配账户" : "请选择账户（\(indices.count)）")
+        }
+        for n in indices {
+            let item = accounts[n]
+            let mark = item.isPinned ? "📌 " : item.star ? "★ " : ""
+            menu.addItem(withTitle:"\(n+1). \(mark)\(item.login)  ·  \(item.name)  [\(item.category)]")
+        }
+        menu.selectItem(at:0)
+        menu.isEnabled = !indices.isEmpty
+        button.isEnabled = selection != nil
+    }
+}
+
 @MainActor func request(_ site: Site) throws -> [String:String] {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
@@ -109,25 +155,15 @@ func readSite() throws -> (Site,String) {
         prompt.runModal()
         return ["status":"empty"]
     }
-    let choose = NSPopUpButton(frame:NSRect(x:0,y:0,width:370,height:30),pullsDown:false)
-    let offset = matches.count > 1 ? 1 : 0
-    if offset == 1 { choose.addItem(withTitle:"请选择要填写的账户") }
-    for (index,i) in matches.enumerated() {
-        let mark = i.isPinned ? "📌 " : i.star ? "★ " : ""
-        choose.addItem(withTitle:"\(index+1). \(mark)\(i.login)  ·  \(i.name)  [\(i.category)]")
-    }
-    choose.selectItem(at:0)
-    prompt.informativeText = "匹配到 \(matches.count) 个账户，置顶、收藏优先。仅将所选用户名和密码交给该页面，不会自动提交。"
-    prompt.accessoryView = choose
-    prompt.window.initialFirstResponder = choose
+    prompt.informativeText = "匹配到 \(matches.count) 个账户，置顶、收藏优先。核对网站后选择账户，填写后不会自动提交。"
     prompt.addButton(withTitle:"填写")
     prompt.addButton(withTitle:"取消")
-    let gate = offset == 1 ? ChoiceGate(choose,prompt.buttons[0]) : nil
-    defer { withExtendedLifetime(gate) {} }
+    let picker = AccountPicker(matches,prompt.buttons[0])
+    prompt.accessoryView = picker.container
+    prompt.window.initialFirstResponder = matches.count > 1 ? picker.search : picker.menu
     guard prompt.runModal() == .alertFirstButtonReturn,
           start.duration(to:.now) < .seconds(60), authorized(),
-          try Disk.read(path) == bytes, matches.indices.contains(choose.indexOfSelectedItem - offset) else { throw Failure.invalid }
-    let selection = matches[choose.indexOfSelectedItem - offset]
+          try Disk.read(path) == bytes, let selection = picker.selection, site.accepts(selection) else { throw Failure.invalid }
     return ["status":"ok","origin":site.origin,"login":selection.login,"password":selection.password]
 }
 

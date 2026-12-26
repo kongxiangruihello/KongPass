@@ -63,7 +63,7 @@ struct Detail: View {
                 HStack(spacing:12) {
                     SiteBadge(item:item,side:52)
                     VStack(alignment:.leading,spacing:5) {
-                        Text(verbatim:item.name).font(.title2.bold())
+                        Text(verbatim:item.name).font(.system(.title2,design:.serif).weight(.semibold)).lineLimit(3)
                         Text(kind.title + "  ·  " + item.category).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -73,7 +73,7 @@ struct Detail: View {
                         .labelStyle(.iconOnly).foregroundStyle(.orange)
                     Button("编辑",action:edit).keyboardShortcut("e")
                 }
-                .padding(14).background(kind.tint.opacity(0.07),in:RoundedRectangle(cornerRadius:16))
+                .vaultHeading(kind.tint)
                 if !item.login.isEmpty || !item.password.isEmpty || OTP(item.info.seed ?? "") != nil {
                     HStack(spacing:10) {
                         Text("复制").font(.caption).foregroundStyle(.secondary)
@@ -168,10 +168,14 @@ struct Editor: View {
         VStack(spacing:0) {
             HStack {
                 kind.badge(36)
-                Text(kind.title).font(.title3.bold())
+                VStack(alignment:.leading,spacing:4) {
+                    Text((s.catalog.item(item.id) == nil ? "新建" : "编辑") + kind.title)
+                        .font(.system(.title3,design:.serif).weight(.semibold))
+                    Label(s.slot.name,systemImage:"lock.fill").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
                 Spacer()
                 Toggle("收藏",isOn:$item.star).toggleStyle(.button)
-            }.padding()
+            }.vaultHeading(kind.tint).padding(.horizontal,16).padding(.top,12)
             Form {
                 Section {
                     TextField("名称",text:$item.name)
@@ -277,5 +281,14 @@ struct Editor: View {
         }.frame(width:540,height:590)
         .sheet(isPresented:$generator) { Generator(s:s,use:{ item.password = $0 }) }
         .onAppear { tags = item.info.tags.joined(separator:"，"); aliases = (item.info.otherSites ?? []).joined(separator:"\n") }
+    }
+}
+
+private extension View {
+    func vaultHeading(_ tint:Color) -> some View {
+        padding(14)
+            .background(LinearGradient(colors:[Color.teal.opacity(0.14),tint.opacity(0.06)],
+                                       startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:16))
+            .overlay(RoundedRectangle(cornerRadius:16).strokeBorder(tint.opacity(0.18)))
     }
 }

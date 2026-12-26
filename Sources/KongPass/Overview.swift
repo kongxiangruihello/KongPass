@@ -92,6 +92,12 @@ struct Overview: View {
         ScrollView {
             VStack(alignment:.leading,spacing:19) {
                 VaultCover(name:name)
+                HStack {
+                    Label("保险箱概览",systemImage:"square.grid.2x2")
+                        .font(.system(.title3,design:.serif).weight(.semibold))
+                    Spacer()
+                    Text("\(catalog.items.count) 项 · \(catalog.categories.count) 个分类").font(.caption).foregroundStyle(.secondary)
+                }
                 ViewThatFits(in:.horizontal) {
                     actions.fixedSize(horizontal:true,vertical:false)
                     actions.labelStyle(.iconOnly)

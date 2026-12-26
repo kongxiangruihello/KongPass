@@ -21,6 +21,15 @@ public struct Site: Equatable {
               authority.lowercased() == host + (parts.port == nil ? "" : ":\(port)") else { return nil }
         origin = "https://" + host + (port == 443 ? "" : ":\(port)")
     }
+    public static func choiceIndices(_ matches:[Item],query:String) -> [Int] {
+        let tokens = query.split(whereSeparator:{ $0.isWhitespace }).map(String.init)
+        return matches.indices.filter { index in
+            let i = matches[index]
+            return tokens.allSatisfy { word in
+                [i.name,i.login,i.category].contains { $0.localizedStandardContains(word) }
+            }
+        }
+    }
     public func fillChoices(_ list:[Item]) -> [Item] {
         list.filter { !$0.password.isEmpty && accepts($0) }.sorted {
             if $0.isPinned != $1.isPinned { return $0.isPinned }

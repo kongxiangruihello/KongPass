@@ -54,7 +54,7 @@ public enum Finger {
         return try JSONEncoder().encode(Record(enclave:key.dataRepresentation,peer:peer,wrapped:data))
     }
     public static func unlock(_ salt: Data, in folder: URL = VaultSlot.root) throws -> Box {
-        let r = try JSONDecoder().decode(Record.self, from: Data(contentsOf:file(salt,in:folder)))
+        let r = try JSONDecoder().decode(Record.self, from: Attachment.boundedRead(file(salt,in:folder),limit:65536))
         let auth = context()
         defer { auth.invalidate() }
         let key = try DeviceKey(dataRepresentation:r.enclave,authenticationContext:auth)

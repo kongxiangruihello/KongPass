@@ -25,11 +25,9 @@ public struct Item: Codable, Identifiable, Equatable {
         }
     }
     public static func generate(_ count: Int = 24) -> String {
-        let groups = ["ABCDEFGHJKLMNPQRSTUVWXYZ","abcdefghijkmnopqrstuvwxyz","23456789","!@#$%&*+-=?_"]
-        let pool = groups.joined()
-        var chars = groups.map { $0.randomElement()! }
-        for _ in 4..<max(4,count) { chars.append(pool.randomElement()!) }
-        return String(chars.shuffled())
+        var recipe = PasswordRecipe()
+        recipe.length = count
+        return recipe.generate()
     }
 }
 
@@ -66,7 +64,8 @@ public struct Box {
         return Box(salt: s, key: SymmetricKey(data: raw))
     }
     public func seal(_ items: [Item]) throws -> Data {
-        guard salt.count == 16, key.bitCount == 256 else { throw Failure.invalid }
+        guard Set(items.lazy.map(\.id)).count == items.count,
+              salt.count == 16, key.bitCount == 256 else { throw Failure.invalid }
         let header = Self.magic + salt
         guard Attachment.size(items) <= Attachment.combinedLimit else { throw Failure.tooLarge }
         let encoder = JSONEncoder()
@@ -81,16 +80,14 @@ public struct Box {
         let sealed = try AES.GCM.SealedBox(combined: data.dropFirst(24))
         let clear = try AES.GCM.open(sealed, using: key, authenticating: data.prefix(24))
         let items = try JSONDecoder().decode([Item].self, from: clear)
-        guard Set(items.map(\.id)).count == items.count else { throw Failure.invalid }
+        guard Set(items.lazy.map(\.id)).count == items.count else { throw Failure.invalid }
         return items
     }
 }
 
 public enum Disk {
     public static func read(_ url: URL) throws -> Data {
-        let file = try FileHandle(forReadingFrom: url)
-        defer { try? file.close() }
-        guard let data = try file.read(upToCount: Box.limit + 1), data.count <= Box.limit else { throw Failure.invalid }
+        let data = try Attachment.boundedRead(url,limit:Box.limit)
         _ = try Box.getSalt(data)
         return data
     }

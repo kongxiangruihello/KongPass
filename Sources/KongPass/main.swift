@@ -138,11 +138,25 @@ struct Gate: View {
                 let token = s.generation
                 if p.runModal() == .OK, s.generation == token { s.browserTask = nil; s.restore = p.url }
             }.buttonStyle(.link)
+            if s.restore == nil && FileManager.default.fileExists(atPath:s.slot.folder.path) {
+                Button("查找本机历史快照…") {
+                    let picker = NSOpenPanel()
+                    picker.directoryURL = s.slot.folder
+                    picker.message = "从 History 开头的目录或 Before 开头的文件中选择加密快照。请先仅验证备份。"
+                    let token = s.generation
+                    pass = ""; again = ""
+                    if picker.runModal() == .OK, s.generation == token {
+                        s.browserTask = nil
+                        s.restore = picker.url
+                    }
+                }.buttonStyle(.link)
+            }
             if s.busy { ProgressView().controlSize(.small) }
-            Text("1.9.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
-            }.textFieldStyle(.roundedBorder).frame(width:310).padding(30)
+            Text("2.0.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            }.textFieldStyle(.roundedBorder).frame(width:316).padding(26)
                 .background(.regularMaterial,in:RoundedRectangle(cornerRadius:24))
-                .shadow(color:.black.opacity(0.06),radius:18,y:9)
+                .overlay(RoundedRectangle(cornerRadius:24).strokeBorder(Color.teal.opacity(0.2)))
+                .shadow(color:.black.opacity(0.09),radius:22,y:10)
         }
         .onAppear {
             if let handle = try? FileHandle(forReadingFrom: s.file) {
@@ -193,11 +207,15 @@ struct LibraryView: View {
         draft = i
     }
     func update(_ i: Item) -> Bool {
-        var list = s.items.filter { $0.id != i.id }
+        var list = s.items
         var updated = i
-        if let old = s.catalog.item(i.id) { updated.recordChange(from:old) }
-        else if i.info.type == .login { updated.info.passwordUpdated = Date() }
-        list.append(updated)
+        if let n = list.firstIndex(where:{ $0.id == i.id }) {
+            updated.recordChange(from:list[n])
+            list[n] = updated
+        } else {
+            if i.info.type == .login { updated.info.passwordUpdated = Date() }
+            list.append(updated)
+        }
         return s.save(list)
     }
     var body: some View {

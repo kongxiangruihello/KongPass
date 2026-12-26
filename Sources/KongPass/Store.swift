@@ -137,7 +137,7 @@ import VaultCore
             else { message("浏览器请求已过期，请重新点击扩展。") }
         }
         if box != nil && Privacy.expired(last:last,now:ProcessInfo.processInfo.systemUptime,minutes:idleMinutes) { lock() }
-        if box != nil, let next = catalog.nextReview, next <= Date() { catalog = Catalog(items) }
+        if box != nil, let next = catalog.nextReview, next <= Date() { catalog = Catalog(items,reusing:catalog) }
     }
     private var drag: (token:String, id:UUID, deadline:TimeInterval)?
     func beginDrag(_ id:UUID) -> NSItemProvider {
@@ -224,6 +224,21 @@ import VaultCore
         let local = file
         Task {
             do {
+                if verifyOnly {
+                    guard let source else { throw Failure.invalid }
+                    let summary = try await Task.detached { () throws -> (Data,Int,Int) in
+                        let bytes = try Disk.read(source)
+                        let key = try Box.derive(pass,salt:Box.getSalt(bytes))
+                        let list = try key.open(bytes)
+                        return (Data(SHA256.hash(data:bytes)),list.count,Attachment.size(list))
+                    }.value
+                    guard token == operation else { return }
+                    guard restore == source else { throw Failure.changed }
+                    verifiedDigest = summary.0
+                    gateNotice = "验证通过 · \(summary.1) 项 · \(summary.2) 字节附件。没有写入或替换任何保险箱。"
+                    busy = false
+                    return
+                }
                 let result = try await Task.detached { () throws -> (Box, Catalog, Data) in
                     if creating && source == nil {
                         let b = try Box.derive(pass)
@@ -236,38 +251,31 @@ import VaultCore
                 }.value
                 guard token == operation else { return }
                 let (b, records, bytes) = result
-                if source != nil && !verifyOnly, let verifiedDigest, Data(SHA256.hash(data:bytes)) != verifiedDigest {
+                if source != nil, let verifiedDigest, Data(SHA256.hash(data:bytes)) != verifiedDigest {
                     self.error = "备份在验证后发生变化。请重新验证后再恢复。"
                     busy = false
                     return
                 }
-                if verifyOnly {
-                    verifiedDigest = Data(SHA256.hash(data:bytes))
-                    gateNotice = "验证通过 · \(records.items.count) 项 · \(records.fileBytes) 字节附件。没有写入或替换任何保险箱。"
-                    busy = false
-                    return
+                if let source {
+                    guard restore == source, try Disk.read(source) == bytes else { throw Failure.changed }
                 }
-                if let source, try Disk.read(source) != bytes { throw Failure.changed }
                 if creating || source != nil {
                     try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true,
                         attributes: [.posixPermissions: 0o700])
-                    var previous: Data?
                     if source != nil && exists {
-                        let length = try local.resourceValues(forKeys: [.fileSizeKey]).fileSize
-                        guard let length, length <= 2 * Box.limit else { throw Failure.tooLarge }
-                        let prior = try Data(contentsOf: local)
+                        let prior = try Attachment.boundedRead(local,limit:2 * Box.limit)
                         let path = base.appendingPathComponent("BeforeRestore-\(UUID()).kongpass")
                         try Disk.checkedCopy(prior,to:path)
-                        previous = prior
                         if (try? Box.getSalt(prior)) == nil {
-                            guard try Data(contentsOf: local) == prior else { throw Failure.changed }
+                            guard try Attachment.boundedRead(local,limit:2 * Box.limit) == prior else { throw Failure.changed }
                             try bytes.write(to: local, options: .atomic)
                         } else {
-                            try Disk.commit(bytes, to: local, replacing: previous)
+                            try Disk.commit(bytes, to: local, replacing: prior)
                         }
                     } else {
                         try Disk.commit(bytes, to: local, replacing: nil)
                     }
+                    guard try Disk.read(local) == bytes else { throw Failure.changed }
                 }
                 gateNotice = ""
                 snapshot = bytes
@@ -294,9 +302,9 @@ import VaultCore
                 if source != nil { message("已恢复 \(records.items.count) 条记录") }
             } catch {
                 guard token == operation else { return }
+                busy = false
                 self.error = touch ? "Touch ID 未启用或认证失败，请用主密码。" : "无法打开或保存保险箱，请检查主密码、文件和写入权限。"
             }
-            busy = false
         }
     }
     @Published private(set) var backupPlan: BackupPlan?
@@ -366,7 +374,7 @@ import VaultCore
         }
     }
     func save(_ proposed: [Item], restoring: Bool = false) -> Bool {
-        guard !busy, !syncing, let box, let snapshot else { return false }
+        guard !busy, !syncing, !updating, let box, let snapshot else { return false }
         do {
             let list = restoring ? proposed : catalog.stamped(proposed)
             let data = try box.seal(list)
@@ -380,9 +388,13 @@ import VaultCore
             do { try archive.trim(keeping:saved) }
             catch { message("已保存，但旧版本清理未完成。") }
             self.snapshot = data
-            catalog = Catalog(list)
+            catalog = Catalog(list,reusing:catalog)
             return true
         } catch {
+            if (error as? Failure) == .changed {
+                self.error = "磁盘内容发生变化或写后核对失败。请锁定后重新打开，核对当前库与历史版本。"
+                return false
+            }
             self.error = "未能保存。请检查磁盘空间、64 MiB 容量上限，或重新解锁以读取外部更改。"
             return false
         }
