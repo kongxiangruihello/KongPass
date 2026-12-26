@@ -24,6 +24,13 @@ struct AuditDashboard: View {
                 Image(systemName:symbol).foregroundStyle(count > 0 ? color : Color.secondary).frame(width:18)
                 Text(title)
                 Spacer()
+                GeometryReader { proxy in
+                    let ratio = CGFloat(count) / CGFloat(max(1,audit.total))
+                    ZStack(alignment:.leading) {
+                        Capsule().fill(Color.secondary.opacity(0.14))
+                        Capsule().fill(color.gradient).frame(width:proxy.size.width * ratio)
+                    }
+                }.frame(minWidth:28,idealWidth:86,maxWidth:180,minHeight:7,maxHeight:7).accessibilityHidden(true)
                 Text(String(count)).monospacedDigit().bold()
                 Image(systemName:"chevron.right").font(.caption).foregroundStyle(.secondary)
             }.padding(.horizontal,14).padding(.vertical,9).contentShape(Rectangle())
@@ -53,6 +60,7 @@ struct AuditDashboard: View {
                 }
             }.frame(maxWidth:.infinity,alignment:.leading).padding(16)
                 .background(Color.teal.opacity(scheme == .dark ? 0.16 : 0.07),in:RoundedRectangle(cornerRadius:14))
+            Text("各项占登录账户总数的比例 · 同一账户可计入多项").font(.caption).foregroundStyle(.secondary)
             VStack(spacing:0) {
                 row("待检查账户","risk",audit.flagged.count,"checkmark.shield",.orange)
                 Divider()

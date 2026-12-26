@@ -4,6 +4,11 @@ import VaultCore
 struct Overview: View {
     let name: String
     let catalog: Catalog
+    let recent: [UUID]
+    let openItem: (UUID) -> Void
+    @AppStorage("homeOrder") private var order = ""
+    @AppStorage("homeHidden") private var hidden = ""
+    @State private var customizing = false
     let generate: () -> Void
     @Environment(\.colorScheme) private var scheme
     let filter: (String) -> Void
@@ -20,15 +25,11 @@ struct Overview: View {
              .background(tint.opacity(scheme == .dark ? 0.18 : 0.085),in:RoundedRectangle(cornerRadius:14))
         }.buttonStyle(.plain)
     }
-    var body: some View {
-        ScrollView {
-            VStack(alignment:.leading,spacing:22) {
-                VaultCover(name:name)
-                HStack(spacing:10) {
-                    Button("新建账户",systemImage:"plus",action:create).buttonStyle(.borderedProminent)
-                    Button("生成密码",systemImage:"key",action:generate)
-                    Button("导入 CSV…",action:migrate)
-                }.controlSize(.regular)
+    @ViewBuilder private func module(_ block:HomeBlock) -> some View {
+        switch block {
+        case .frequent:
+            FrequentGrid(items:catalog.shortcuts(recent:recent),open:openItem)
+        case .reminders:
                 if !catalog.reviewIDs.isEmpty {
                     Button { filter("due") } label: {
                         HStack {
@@ -49,12 +50,15 @@ struct Overview: View {
                         }.padding(12).background(.indigo.opacity(0.09),in:RoundedRectangle(cornerRadius:12))
                     }.buttonStyle(.plain)
                 }
-                HStack(spacing:10) {
+        case .summary:
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:94),spacing:10)],spacing:10) {
                     metric("全部项目","square.grid.2x2.fill",catalog.items.count,"*",.teal)
                     metric("收藏","star.fill",catalog.counts["+",default:0],"+",.orange)
                     metric("含附件","paperclip",catalog.counts["files",default:0],"files",.indigo)
                 }
+        case .security:
                 AuditDashboard(audit:audit,filter:filter)
+        case .storage:
                 VStack(alignment:.leading,spacing:8) {
                     HStack {
                         Text("加密附件").font(.headline)
@@ -63,8 +67,31 @@ struct Overview: View {
                     }
                     ProgressView(value:Double(catalog.fileBytes),total:Double(Attachment.combinedLimit))
                 }
-            }.padding(20)
         }
+    }
+    private var actions: some View {
+        HStack(spacing:8) {
+            Button("新建账户",systemImage:"plus",action:create).buttonStyle(.borderedProminent)
+            Button("生成密码",systemImage:"key",action:generate)
+            Button("导入 CSV…",systemImage:"square.and.arrow.down",action:migrate)
+            Spacer(minLength:0)
+            Button("首页布局",systemImage:"slider.horizontal.3") { customizing = true }
+                .labelStyle(.iconOnly).help("自定义首页布局")
+        }
+    }
+    var body: some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:19) {
+                VaultCover(name:name)
+                ViewThatFits(in:.horizontal) {
+                    actions.fixedSize(horizontal:true,vertical:false)
+                    actions.labelStyle(.iconOnly)
+                }.popover(isPresented:$customizing) { HomePanel(order:$order,hidden:$hidden) }
+                ForEach(HomeBlock.ordered(order),id:\.rawValue) { block in
+                    if !hidden.split(separator:",").contains(Substring(block.rawValue)) { module(block) }
+                }
+            }.frame(maxWidth:910).padding(18).frame(maxWidth:.infinity)
+        }.background(Color(nsColor:.windowBackgroundColor))
     }
 }
 
@@ -76,6 +103,7 @@ struct SearchHeader: View {
     @Binding var cards: Bool
     let count: Int
     let timeline: Bool
+    let navigate: (Int) -> Void
     @FocusState private var focused: Bool
     var body: some View {
         VStack(spacing:10) {
@@ -83,6 +111,11 @@ struct SearchHeader: View {
                 Button("搜索",systemImage:"magnifyingglass") { focused = true }
                     .buttonStyle(.plain).labelStyle(.iconOnly).keyboardShortcut("f")
                 TextField("名称、账号、标签",text:$text).textFieldStyle(.plain).focused($focused)
+                    .onSubmit { navigate(0); focused = false }
+                    .onKeyPress(.downArrow) { navigate(1); return .handled }
+                    .onKeyPress(.upArrow) { navigate(-1); return .handled }
+                    .onExitCommand { if text.isEmpty { focused = false } else { text = "" } }
+                    .help("↑ ↓ 浏览结果，回车查看，Esc 清空")
                 Button("搜索语法",systemImage:"line.3.horizontal.decrease.circle") { hints = true }
                     .buttonStyle(.plain).labelStyle(.iconOnly)
                     .popover(isPresented:$hints) {

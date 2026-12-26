@@ -4,6 +4,7 @@ import VaultCore
 struct ItemBrowser: View {
     @ObservedObject var s: Store
     let rows: [Item]
+    let query: String
     @Binding var selection: UUID?
     let cards: Bool
     let timeline: String?
@@ -38,10 +39,22 @@ struct ItemBrowser: View {
         if s.audit.flagged.contains(item.id) { Image(systemName:"exclamationmark.triangle").foregroundStyle(.orange).help("请查看安全提示") }
         if item.star { Image(systemName:"star.fill").foregroundStyle(.orange).help("收藏") }
     }
+    private func emphasized(_ value:String) -> Text {
+        guard !query.isEmpty else { return Text(verbatim:value) }
+        var label = AttributedString(value)
+        for part in query.split(whereSeparator:{ $0.isWhitespace }).prefix(6) {
+            let token = part.split(separator:":",maxSplits:1).last.map(String.init) ?? ""
+            if !token.isEmpty, let range = label.range(of:token,options:[.caseInsensitive,.diacriticInsensitive,.widthInsensitive]) {
+                label[range].backgroundColor = Color.yellow.opacity(scheme == .dark ? 0.28 : 0.42)
+                label[range].underlineStyle = Text.LineStyle(pattern:.solid)
+            }
+        }
+        return Text(label)
+    }
     private func title(_ item: Item) -> some View {
         VStack(alignment:.leading,spacing:4) {
-            Text(verbatim:item.name).font(.headline)
-            Text(verbatim:item.login.isEmpty ? item.info.type.title + " · " + item.category : item.login)
+            emphasized(item.name).font(.headline)
+            emphasized(item.login.isEmpty ? item.info.type.title + " · " + item.category : item.login)
                 .font(.callout).foregroundStyle(.secondary)
             if let timeline, let date = timeline == "added" ? item.info.addedAt : item.info.modifiedAt {
                 Text(date,format:.dateTime.year().month().day().hour().minute()).font(.caption).foregroundStyle(.teal)
@@ -58,8 +71,7 @@ struct ItemBrowser: View {
                 title(item)
                 Divider()
                 HStack(spacing:5) {
-                    Image(systemName:"folder")
-                    Text(verbatim:item.category).lineLimit(1)
+                    FolderChip(name:item.category,key:s.styleKey(item.category))
                     Spacer()
                     if !(item.info.files ?? []).isEmpty { Image(systemName:"paperclip") }
                 }.font(.caption).foregroundStyle(.secondary)
@@ -77,13 +89,14 @@ struct ItemBrowser: View {
             } else if cards {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVGrid(columns:[GridItem(.adaptive(minimum:162),spacing:12)],spacing:12) {
+                        LazyVGrid(columns:[GridItem(.adaptive(minimum:184),spacing:12)],spacing:12) {
                             ForEach(rows) { item in card(item).id(item.id) }
                         }.padding(12)
                     }.background(Color(nsColor:.windowBackgroundColor))
                     .onChange(of:selection,initial:true) { _,id in if let id { proxy.scrollTo(id) } }
                 }
             } else {
+                ScrollViewReader { proxy in
                 List(rows,selection:$selection) { item in
                     HStack {
                         SiteBadge(item:item,side:36)
@@ -93,6 +106,7 @@ struct ItemBrowser: View {
                     }.padding(.vertical,8).contentShape(Rectangle()).tag(item.id)
                     .contextMenu { actions(item) }
         .onDrag { s.beginDrag(item.id) } preview: { Label("移动项目",systemImage:"folder").padding(8) }
+                }.onChange(of:selection,initial:true) { _,id in if let id { proxy.scrollTo(id) } }
                 }
             }
         }

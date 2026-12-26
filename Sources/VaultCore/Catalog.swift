@@ -9,6 +9,7 @@ public struct Catalog {
     public let fileBytes: Int
     public let counts: [String:Int]
     private let text: [NSString]
+    let homePins, homeStars: [UUID]
     private let favoritesOnly: [Int]
     private let duplicateGroups: [AccountKey:[UUID]]
     public let duplicates: Set<UUID>
@@ -47,6 +48,7 @@ public struct Catalog {
     }
     public init(_ list: [Item], now: Date = Date()) {
         var sites = [String:[Int]]()
+        var firstSite = [String:Int]()
         var due = Set<UUID>()
         var upcoming: Date?
         items = list
@@ -74,7 +76,10 @@ public struct Catalog {
                     if date <= now { due.insert(i.id) }
                     else { upcoming = min(upcoming ?? date,date) }
                 }
-                if !i.site.isEmpty, let origin = account?.origin ?? Site(i.site,saved:true)?.origin { sites[origin,default:[]].append(n) }
+                if !i.site.isEmpty, let origin = account?.origin ?? Site(i.site,saved:true)?.origin {
+                    if let initial = firstSite[origin] { sites[origin,default:[initial]].append(n) }
+                    else { firstSite[origin] = n }
+                }
             }
             if let date = i.info.addedAt { additions.append((n,date)) }
             if let date = i.info.modifiedAt { edits.append((n,date)) }
@@ -112,6 +117,8 @@ public struct Catalog {
             let cmp = list[a].name.localizedStandardCompare(list[b].name)
             return cmp == .orderedSame ? a < b : cmp == .orderedAscending
         }
+        homePins = Array(sorted.lazy.prefix(while:{ list[$0].isPinned }).filter { list[$0].info.type == .login }.prefix(6).map { list[$0].id })
+        homeStars = Array(sorted.lazy.filter { list[$0].star && !list[$0].isPinned && list[$0].info.type == .login }.prefix(6).map { list[$0].id })
         alphabetical = sorted
         favoritesOnly = sorted.filter { list[$0].star }
         if favoritesOnly.isEmpty { pinned = sorted }

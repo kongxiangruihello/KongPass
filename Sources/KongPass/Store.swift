@@ -42,7 +42,24 @@ import VaultCore
     @Published var generatorOpen = false
     @Published var requested: UUID?
     @Published var shortcutReady = false
-    @Published private(set) var catalog = Catalog([])
+    private struct SearchKey: Equatable {
+        let query: String
+        let filter: String?
+        let favorites: Bool
+        let order: AccountOrder
+        let recent: [UUID]
+    }
+    private var latest: (SearchKey,BrowserResults)?
+    @Published private(set) var catalog = Catalog([]) { didSet { latest = nil } }
+    func browserResults(_ query:String, filter:String?, favorites:Bool, order:AccountOrder) -> BrowserResults {
+        let key = SearchKey(query:query,filter:filter,favorites:favorites,order:order,recent:filter == "recent" ? recent.ids : [])
+        if let latest, latest.0 == key { return latest.1 }
+        let matches = catalog.results(query,filter:filter,favorites:favorites,recent:key.recent)
+        let dated = filter == "added" || filter == "modified"
+        let result = BrowserResults(dated ? matches : order.sorted(matches,favorites:favorites))
+        latest = (key,result)
+        return result
+    }
     var items: [Item] { catalog.items }
     var audit: Audit { catalog.audit }
     var idleMinutes: Int { Privacy.timeout(UserDefaults.standard.integer(forKey:"idleMinutes")) }

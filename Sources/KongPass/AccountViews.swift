@@ -36,7 +36,9 @@ struct SiteBadge: View {
                     Image(decorative:image,scale:2).resizable().scaledToFit()
                 } else {
                     Text(stem.prefix(2).uppercased()).font(.system(size:side * 0.38,weight:.bold,design:.rounded))
-                        .foregroundStyle(.white).frame(width:side,height:side).background(accent(host).gradient)
+                        .foregroundStyle(.white).frame(width:side,height:side)
+                        .background(LinearGradient(colors:[accent(host),accent(host).opacity(0.68)],startPoint:.topLeading,endPoint:.bottomTrailing))
+                        .background(Color.black).overlay(shape.strokeBorder(.white.opacity(0.2)))
                 }
             }.frame(width:side,height:side).clipShape(shape).help(host)
         } else { item.info.type.badge(side) }

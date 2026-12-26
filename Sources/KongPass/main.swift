@@ -128,7 +128,7 @@ struct Gate: View {
                 if p.runModal() == .OK, s.generation == token { s.browserTask = nil; s.restore = p.url }
             }.buttonStyle(.link)
             if s.busy { ProgressView().controlSize(.small) }
-            Text("1.6.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("1.7.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:310).padding(30)
                 .background(.regularMaterial,in:RoundedRectangle(cornerRadius:24))
                 .shadow(color:.black.opacity(0.06),radius:18,y:9)
@@ -193,8 +193,8 @@ struct LibraryView: View {
         let timeline = filter == "added" || filter == "modified"
         let rule = s.folders.first { $0.key == filter }
         let term = (rule.map { $0.query + " " } ?? "") + query
-        let matches = s.catalog.results(term,filter:rule == nil ? filter : "*",favorites:favoritesFirst,recent:s.recent.ids)
-        let rows = timeline ? matches : order.sorted(matches,favorites:favoritesFirst)
+        let results = s.browserResults(term,filter:rule == nil ? filter : "*",favorites:favoritesFirst,order:order)
+        let rows = results.rows
         NavigationSplitView {
             List(selection: $filter) {
                 Section {
@@ -243,9 +243,11 @@ struct LibraryView: View {
             }.navigationSplitViewColumnWidth(min: 184, ideal: 216, max: 340)
         } content: {
             VStack(spacing:0) {
-            SearchHeader(order:$order,text:$query,favorites:$favoritesFirst,cards:$cards,count:rows.count,timeline:timeline)
+            SearchHeader(order:$order,text:$query,favorites:$favoritesFirst,cards:$cards,count:rows.count,timeline:timeline) { step in
+                selected = step == 0 ? (results.selected(selected)?.id ?? rows.first?.id) : results.step(selected,direction:step)
+            }
             Divider()
-            ItemBrowser(s:s,rows:rows,selection:$selected,cards:cards,timeline:timeline ? filter : nil,edit:{ draft = $0 },favorite:{ item in
+            ItemBrowser(s:s,rows:rows,query:query,selection:$selected,cards:cards,timeline:timeline ? filter : nil,edit:{ draft = $0 },favorite:{ item in
                 var changed = item
                 changed.star.toggle()
                 _ = update(changed)
@@ -253,14 +255,14 @@ struct LibraryView: View {
             }
             .navigationSplitViewColumnWidth(min:240,ideal:cards ? 410 : 326,max:820)
         } detail: {
-            if let i = rows.first(where: { $0.id == selected }) {
+            if let i = results.selected(selected) {
                 Detail(s:s, item:i, edit:{ draft = i }, favorite:{
                     var changed = i
                     changed.star.toggle()
                     _ = update(changed)
                 }, delete:{ deleting = i }).id(i.id)
             } else {
-                Overview(name:s.slot.name,catalog:s.catalog,generate:{ s.generatorOpen = true },filter:{ key in
+                Overview(name:s.slot.name,catalog:s.catalog,recent:s.recent.ids,openItem:{ s.requested = $0 },generate:{ s.generatorOpen = true },filter:{ key in
                     filter = key; query = ""; selected = nil
                 },create:{ create(.login) },migrate:{ importing = true })
             }
@@ -292,7 +294,7 @@ struct LibraryView: View {
                 filter = "*"; query = ""; selected = id; s.requested = nil
             }
         }
-        .onChange(of:selected) { _,id in if let id { s.visit(id) } }
+        .onChange(of:selected) { _,id in if let id, filter != "recent" { s.visit(id) } }
         .sheet(item:$smart) { folder in
             SmartEditor(s:s,rule:folder) { key in filter = key; query = ""; selected = nil }
         }

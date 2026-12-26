@@ -7,9 +7,9 @@ struct FolderRow: View {
     @State private var target = false
     @AppStorage private var icon: Int
     @AppStorage private var palette: Int
-    private let icons = ["folder","house","briefcase","books.vertical","graduationcap","globe","heart","creditcard"]
+    static let icons = ["folder","house","briefcase","books.vertical","graduationcap","globe","heart","creditcard"]
     private let labels = ["文件夹","家庭","工作","书籍","教育","网络","个人","财务"]
-    private let colors: [Color] = [.teal,.blue,.indigo,.purple,.pink,.orange,.green,.secondary]
+    static let colors: [Color] = [.teal,.blue,.indigo,.purple,.pink,.orange,.green,.secondary]
     private let names = ["青","蓝","靛","紫","粉","橙","绿","灰"]
 
     init(s:Store,name:String,rename:@escaping () -> Void) {
@@ -21,6 +21,7 @@ struct FolderRow: View {
         _palette = AppStorage(wrappedValue:0,key + ".color")
     }
     var body: some View {
+        let icons = Self.icons, colors = Self.colors
         let tint = colors[colors.indices.contains(palette) ? palette : 0]
         let count = s.catalog.counts["c:" + name,default:0]
         Label { Text(verbatim:name).lineLimit(1) } icon: {
@@ -50,5 +51,24 @@ struct FolderRow: View {
             Divider()
             Button("批量更改分类…",action:rename).disabled(count == 0)
         }
+    }
+}
+
+struct FolderChip: View {
+    let name:String
+    @AppStorage private var icon:Int
+    @AppStorage private var palette:Int
+    init(name:String,key:String) {
+        self.name = name
+        _icon = AppStorage(wrappedValue:0,key + ".icon")
+        _palette = AppStorage(wrappedValue:0,key + ".color")
+    }
+    var body: some View {
+        let icons = FolderRow.icons, colors = FolderRow.colors
+        let tint = colors[colors.indices.contains(palette) ? palette : 0]
+        HStack(spacing:4) {
+            Image(systemName:icons[icons.indices.contains(icon) ? icon : 0]).foregroundStyle(tint)
+            Text(verbatim:name).lineLimit(1)
+        }.padding(.horizontal,8).padding(.vertical,4).background(tint.opacity(0.13),in:Capsule())
     }
 }
