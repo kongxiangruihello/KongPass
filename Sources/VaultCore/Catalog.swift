@@ -50,7 +50,8 @@ public struct Catalog {
     private let pinned: [Int]
     let byID: [UUID:Int]
 
-    private static func fold(_ s: String) -> String {
+    let fileIndex:[FileToken]
+    static func fold(_ s: String) -> String {
         s.folding(options:[.caseInsensitive,.diacriticInsensitive,.widthInsensitive],locale:Locale.current)
     }
     public init(_ list: [Item], now: Date = Date(), reusing previous: Catalog? = nil) {
@@ -68,6 +69,7 @@ public struct Catalog {
         var lookup = [UUID:Int]()
         var fields = [NSString]()
         var spellings = [String]()
+        var attachments = [FileToken]()
         var transliterations = [String:String]()
         spellings.reserveCapacity(list.count)
         var first = [AccountKey:UUID]()
@@ -88,6 +90,12 @@ public struct Catalog {
         fields.reserveCapacity(list.count)
         for (n,i) in list.enumerated() {
             lookup[i.id] = n
+            for (offset,file) in (i.info.files ?? []).enumerated() {
+                if i.info.type == .login && file.name == "KongPass-Site.png" { continue }
+                attachments.append(FileToken(owner:i.id,offset:offset,name:file.name,
+                    folded:Self.fold(file.name).precomposedStringWithCanonicalMapping,
+                    spellings:NameSearch.keys(file.name,cache:&transliterations)))
+            }
             if let previous, let prior = previous.byID[i.id], previous.items[prior].name == i.name {
                 spellings.append(previous.phonetics[prior])
             } else {
@@ -140,6 +148,7 @@ public struct Catalog {
             } else { stableOrder = false }
             fields.append(Self.fold(i.searchable.joined(separator:"\u{1f}")).precomposedStringWithCanonicalMapping as NSString)
         }
+        fileIndex = attachments
         origins = sites
         expiring = deadlines
         reviewIDs = due
@@ -203,7 +212,7 @@ public struct Catalog {
         }
     }
     public func results(_ query: String, filter: String? = nil, favorites: Bool = false,
-                        limit: Int = .max, recent: [UUID] = []) -> [Item] {
+                        limit: Int = .max, recent: [UUID] = [], accessScope:AccessScope = .all) -> [Item] {
         guard limit > 0 else { return [] }
         let tokens = Self.fold(query).precomposedStringWithCanonicalMapping.split(whereSeparator: { $0.isWhitespace })
             .map(String.init).sorted { $0.utf8.count > $1.utf8.count }
@@ -222,6 +231,7 @@ public struct Catalog {
         var output = [Item]()
         if tokens.isEmpty && (all || timeline) { output.reserveCapacity(min(order.count,limit)) }
         for n in order {
+            if accessScope != .all && !accessScope.accepts(items[n]) { continue }
             if !all && !timeline && !accepts(items[n],filter:filter) { continue }
             if !words.isEmpty && !words.allSatisfy({ contains($0,at:n) }) { continue }
             if !fuzzy.isEmpty && !fuzzy.allSatisfy({ NameSearch.fuzzy($0,in:items[n].name) }) { continue }

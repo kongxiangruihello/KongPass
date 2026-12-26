@@ -48,7 +48,7 @@ jobs:
           path: dist/*
   publish:
     needs: [verify, browser]
-    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 3.8.0]')
+    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 3.9.0]')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -58,6 +58,6 @@ jobs:
           name: KongPass
       - run: |
           sha256sum -c SHA256SUMS
-          gh release create v3.8.0 KongPass-3.8.0.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 3.8.0 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。新增私人加密文件柜，支持拖放、证件关联、PDF 与图片预览、附件容量和重复内容统计。沿用 3.6.0 浏览器扩展。建议升级前导出加密备份。独立签名未配置，仍采用 GitHub 摘要校验。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
+          gh release create v3.9.0 KongPass-3.9.0.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 3.9.0 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。升级全局快速访问，支持按类型分组、常用和最近项目、拼音及文件名搜索。文件结果回车打开所属项目。沿用 3.6.0 浏览器扩展。建议升级前导出加密备份。独立签名未配置，仍采用 GitHub 摘要校验。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
         env:
           GH_TOKEN: ${{ github.token }}

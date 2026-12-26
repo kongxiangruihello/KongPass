@@ -39,7 +39,7 @@ struct KongPass: App {
             }
         }
         Window("快速访问",id:"quick") {
-            Quick(s:store)
+            AccessPanel(s:store)
         }.windowStyle(.hiddenTitleBar).windowResizability(.contentSize).defaultPosition(.center).windowLevel(.floating)
         MenuBarExtra { Tray(s:store) } label: {
             HStack { Image(systemName:"lock.shield"); ClipClock(s:store,compact:true) }
@@ -173,7 +173,7 @@ struct Gate: View {
                 }.buttonStyle(.link)
             }
             if s.busy { ProgressView().controlSize(.small) }
-            Text("3.8.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("3.9.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:316).padding(26)
                 .paperPanel(20)
                 .shadow(color:.black.opacity(0.07),radius:18,y:8)

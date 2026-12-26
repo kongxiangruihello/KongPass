@@ -4,6 +4,7 @@ import CryptoKit
 import VaultCore
 
 @MainActor final class Store: ObservableObject {
+    @Published private(set) var accessRecent = RecentAccounts()
     @Published private(set) var recent = RecentAccounts()
     @Published private(set) var review = ReviewPlan()
     @Published private(set) var reviewUnavailable = false
@@ -86,7 +87,9 @@ import VaultCore
     }
     func visit(_ id: UUID) {
         tick()
-        guard box != nil, catalog.item(id)?.info.type == .login else { return }
+        guard box != nil, let entry = catalog.item(id) else { return }
+        if accessRecent.ids.first != id { accessRecent.visit(id) }
+        guard entry.info.type == .login else { return }
         if recent.ids.first != id { recent.visit(id) }
         if review.track && !(review.visits[id].map { Calendar.current.isDateInToday($0) } ?? false) {
             var next = review
@@ -285,6 +288,7 @@ import VaultCore
         gateNotice = ""
         box = nil
         snapshot = nil
+        accessRecent = RecentAccounts()
         recent = RecentAccounts()
         review = ReviewPlan()
         reviewUnavailable = false
