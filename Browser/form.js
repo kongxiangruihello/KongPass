@@ -18,14 +18,15 @@ function fillPage(origin, token, account, mode = "fill") {
   const fields = Array.from(document.querySelectorAll('input'));
   const shown = fields.filter(visible);
   const passwords = shown.filter(e=>e.type === 'password');
-  const fresh = passwords.filter(e=>/new-password/i.test(e.autocomplete));
+  const description=e=>[e.placeholder,e.getAttribute?.('aria-label'),e.name,e.id].filter(Boolean).join(' ');
+  const fresh = passwords.filter(e=>/new-password/i.test(e.autocomplete) || /新密码|确认密码|重复密码|new[_ -]?pass|confirm[_ -]?pass/i.test(description(e)));
   if (fresh.length) {
     if (mode === 'hint') {
       const p = fresh[0].form;
       if (!p || document.activeElement?.form !== p || !passwords.includes(document.activeElement) ||
           !sameSite(p.getAttribute('action'))) return 'form';
     } else if (mode !== 'scan') return 'form';
-    return passwords.some(e=>e.form === fresh[0].form && /current-password/i.test(e.autocomplete)) ? 'update' : 'register';
+    return passwords.some(e=>e.form === fresh[0].form && (/current-password/i.test(e.autocomplete) || /旧密码|原密码|当前密码|old[_ -]?pass/i.test(description(e)))) ? 'update' : 'register';
   }
   const codes = shown.filter(e=>/(^|\s)one-time-code(\s|$)/i.test(e.autocomplete));
   if (codes.length && !passwords.length) {
@@ -51,10 +52,13 @@ function fillPage(origin, token, account, mode = "fill") {
     return 'coded';
   }
   const names = shown.filter(e=>/^(email|text|tel)$/.test(e.type) &&
-    !/one-time-code|new-password|current-password/i.test(e.autocomplete));
+    !/one-time-code|new-password|current-password/i.test(e.autocomplete) &&
+    !/验证码|校验码|动态码|短信码|captcha|verification.?code|\botp\b/i.test(description(e)));
   const marked = e=>/(^|\s)username(\s|$)/i.test(e.autocomplete);
-  const accountID = e => /^(?:username|user_?id|account(?:\s*id)?|学工号(?:\s*\/\s*account\s*id)?|工号|学号)$/i.test((e.placeholder||'').trim()) ||
-      /^(?:username|user_?id|account_?id)$/i.test(e.name || e.id || '');
+  const accountID = e => [e.placeholder,e.getAttribute?.('aria-label'),e.name,e.id].some(raw=>{
+    const label=(raw||'').trim().replace(/^请(?:输入|填写)\s*/,'');
+    return /^(?:username|user_?id|account(?:[\s_]*id)?|login_?name|学工号|工号|学号|教工号|账号|帐号|用户名|手机号(?:码)?|邮箱|电子邮箱)(?:\s*[/／、]\s*(?:account\s*id|学号|工号|手机号|邮箱|用户名|账号|统一身份认证号))*$/i.test(label);
+  });
   const firstStep = passwords.length === 0;
   let pass, user, form;
   if (firstStep) {

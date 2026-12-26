@@ -57,3 +57,29 @@ final class VaultSlotTests: XCTestCase {
         XCTAssertEqual(try Disk.read(slot.file),bytes)
     }
 }
+
+extension VaultSlotTests {
+    func testManagementPreservesVaultAndPreventsStaleChanges() throws {
+        let slot = try VaultSlot.create("Library",in:root)
+        let master = VaultSlot.personal(in:root)
+        let bytes = Data("simulated encrypted data".utf8)
+        try bytes.write(to:slot.file)
+        let renamed = try slot.rename("教学资料",in:root)
+        XCTAssertEqual(renamed.id,slot.id)
+        XCTAssertEqual(renamed.file,slot.file)
+        XCTAssertThrowsError(try slot.rename("stale",in:root))
+        XCTAssertThrowsError(try renamed.rename("  ",in:root))
+        XCTAssertThrowsError(try master.rename("教学资料",in:root))
+        XCTAssertThrowsError(try master.setArchived(true,in:root))
+        let main = try master.rename("Personal",in:root)
+        XCTAssertEqual(main.file,master.file)
+        try renamed.setPinned(true,in:root)
+        XCTAssertEqual(VaultSlot.available(in:root).first,renamed)
+        try renamed.setArchived(true,in:root)
+        XCTAssertEqual(VaultSlot.available(in:root),[main])
+        XCTAssertEqual(VaultSlot.list(in:root).count,2)
+        try renamed.setArchived(false,in:root)
+        XCTAssertEqual(VaultSlot.available(in:root).first,renamed)
+        XCTAssertEqual(try Data(contentsOf:renamed.file),bytes)
+    }
+}

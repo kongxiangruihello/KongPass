@@ -78,3 +78,24 @@ public enum FillMode: String {
         }
     }
 }
+
+public struct FillContinuation {
+    public let site:Site
+    public let mode:FillMode
+    private let start:TimeInterval
+    public init?(site:Site,mode:FillMode,item:Item,now:TimeInterval) {
+        guard site.accepts(item), !item.password.isEmpty else { return nil }
+        self.site = site
+        start = now
+        switch mode {
+        case .username: self.mode = .password
+        case .fill,.password:
+            guard OTP(item.info.seed ?? "") != nil else { return nil }
+            self.mode = .otpFill
+        case .otpFill: return nil
+        }
+    }
+    public func permits(_ target:Site,step:FillMode,now:TimeInterval) -> Bool {
+        target == site && step == mode && now >= start && now-start < 60
+    }
+}

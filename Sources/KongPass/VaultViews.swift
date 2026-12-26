@@ -3,20 +3,23 @@ import VaultCore
 
 struct VaultMenu: View {
     @ObservedObject var s: Store
+    @State private var managing = false
     @State private var naming = false
     @State private var name = ""
     var body: some View {
         Menu {
-            ForEach(VaultSlot.list()) { slot in
+            ForEach(VaultSlot.available()) { slot in
                 Button { s.select(slot) } label: {
                     Label(slot.name,systemImage:slot.id == s.slot.id ? "checkmark.circle.fill" : "lock.rectangle")
                 }
             }
             Divider()
+            Button("保险箱管理…",systemImage:"tray.2") { managing = true }
             Button("添加保险箱…",systemImage:"plus") { name = ""; naming = true }
         } label: {
             Label(s.slot.name,systemImage:"square.stack.3d.up.fill").lineLimit(1)
         }.disabled(s.busy || s.syncing || s.updating)
+        .sheet(isPresented:$managing) { VaultManager(s:s) }
         .alert("添加本机保险箱",isPresented:$naming) {
             TextField("保险箱名称",text:$name)
             Button("取消",role:.cancel) {}

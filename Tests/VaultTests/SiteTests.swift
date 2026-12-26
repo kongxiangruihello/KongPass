@@ -27,3 +27,24 @@ final class SiteTests: XCTestCase {
         }
     }
 }
+
+extension SiteTests {
+    func testFollowUpScope() throws {
+        let target = try XCTUnwrap(Site("https://login.example.org"))
+        let other = try XCTUnwrap(Site("https://login.example.org:8443"))
+        var item = Item()
+        item.site = target.origin
+        item.login = "demo"
+        item.password = "fixture"
+        let grant = try XCTUnwrap(FillContinuation(site:target,mode:.username,item:item,now:40))
+        XCTAssertTrue(grant.permits(target,step:.password,now:99))
+        XCTAssertFalse(grant.permits(target,step:.password,now:100))
+        XCTAssertFalse(grant.permits(target,step:.password,now:39))
+        XCTAssertFalse(grant.permits(other,step:.password,now:50))
+        XCTAssertFalse(grant.permits(target,step:.fill,now:50))
+        XCTAssertNil(FillContinuation(site:target,mode:.fill,item:item,now:40))
+        item.info.seed = "JBSWY3DPEHPK3PXP"
+        XCTAssertEqual(FillContinuation(site:target,mode:.fill,item:item,now:40)?.mode,.otpFill)
+        XCTAssertNil(FillContinuation(site:target,mode:.otpFill,item:item,now:40))
+    }
+}

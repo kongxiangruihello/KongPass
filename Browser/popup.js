@@ -10,6 +10,7 @@ const labels = {
   form:['未识别到可填写的表单','请显示单一同站登录表单，或在孔钥中查看匹配账户。']
 };
 async function start() {
+  if (typeof manageSites==='function') manageSites();
   const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
   if (typeof setupHints === "function") await setupHints(tab);
   const url = new URL(tab.url);

@@ -81,7 +81,7 @@
     if(e.isTrusted && !host && e.target===document.activeElement) focus(e.target);
   },{capture:true,signal});
   document.addEventListener('keydown',e=>{if(e.key==='Escape') clear();},{capture:true,signal});
-  document.addEventListener('input',e=>{if(e.isTrusted){filled=null;clear();}},{capture:true,signal});
+  document.addEventListener('input',e=>{if(e.isTrusted){filled=null;if(e.target===field)clear();}},{capture:true,signal});
   for(const name of ['resize','scroll']) window.addEventListener(name,()=>{
     if(host){cancelAnimationFrame(frame);frame=requestAnimationFrame(place);}
   },{capture:true,signal});
@@ -100,6 +100,23 @@
     setTimeout(()=>{notification.remove();notification=null;},9000);
   }
   send('notice').then(r=>remind(r?.result)).catch(()=>{});
+  // A single-page login can replace the active input without a navigation.
+  let pending=0;
+  const observe=new MutationObserver(()=>{
+    if(pending || signal.aborted || !(document.activeElement instanceof HTMLInputElement)) return;
+    pending=requestAnimationFrame(()=>{
+      pending=0;
+      const active=document.activeElement;
+      if(!(active instanceof HTMLInputElement)) return clear();
+      const kind=fillPage(location.origin,null,null,'hint');
+      if(!Object.hasOwn(labels,kind)) return clear();
+      if(active!==field || kind!==mode) focus(active);
+      else place();
+    });
+  });
+  observe.observe(document.body||document.documentElement,{childList:true,subtree:true,attributes:true,
+    attributeFilter:['hidden','type','autocomplete','disabled','readonly','placeholder']});
+  signal.addEventListener('abort',()=>{observe.disconnect();cancelAnimationFrame(pending);});
   // A submit event does not prove acceptance. Record only the kind of reminder.
   document.addEventListener('submit',e=>{
     const form=e.target;
@@ -107,7 +124,9 @@
        !(form instanceof HTMLFormElement) || new URL(e.submitter?.formAction && e.submitter.hasAttribute('formaction') ? e.submitter.formAction : form.action,location.href).origin!==location.origin) return;
     const passwords=Array.from(form.elements).filter(x=>x.type==='password' && !x.disabled);
     if(!passwords.length) return;
-    const update=passwords.some(x=>x.autocomplete==='new-password') && passwords.some(x=>x.autocomplete==='current-password');
+    const descriptor=x=>[x.autocomplete,x.placeholder,x.name,x.id,x.getAttribute('aria-label')].join(' ');
+    const update=passwords.some(x=>/new-password|新密码|确认密码|new[_ -]?pass/i.test(descriptor(x))) &&
+      passwords.some(x=>/current-password|旧密码|原密码|当前密码|old[_ -]?pass/i.test(descriptor(x)));
     send('submitted',{update}).then(r=>{if(r?.result==='savedHint') remind(update?'renew':'remember');}).catch(()=>{});
   },{capture:true,signal});
   if(document.hasFocus()) focus(document.activeElement);

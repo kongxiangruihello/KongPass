@@ -122,6 +122,22 @@ form.getAttribute=()=>'/sign-in';
 fields.pop();
 user.placeholder='';
 assert.equal(env.kpPending,undefined);
+for(const label of ['请输入手机号','用户名/邮箱','教工号','帐号','请输入学号']) {
+  user.placeholder=label;
+  captcha.placeholder='请输入验证码';
+  fields.push(captcha);
+  assert.equal(scan(),'fill');
+  fields.pop();
+}
+user.placeholder='';
+pass.placeholder='请设置新密码';
+assert.equal(scan(),'register');
+const oldField=new Input('password',250);
+oldField.placeholder='原密码';
+fields.push(oldField);
+assert.equal(scan(),'update');
+fields.pop();
+pass.placeholder='';
 console.log('Inline focus, SSO with captcha, host and cross-site restrictions OK');
 pass.autocomplete='new-password';
 assert.equal(scan(),'register');
@@ -172,7 +188,7 @@ console.log('Popup form classification OK');
 async function checkPopup() {
   const html=fs.readFileSync('Browser/popup.html','utf8');
   assert(html.indexOf('src="form.js"')>=0 && html.indexOf('src="form.js"')<html.indexOf('src="popup.js"'));
-  assert.equal(manifest.version,'3.3.0');
+  assert.equal(manifest.version,'3.6.0');
   for (const mode of ['username','password','fill','otp','register','update','form','occupied','page']) {
     const nodes={};
     for (const [,id] of html.matchAll(/id="(\w+)"/g)) nodes[id]={id,classList:{add(){}}};
@@ -287,3 +303,31 @@ async function checkDispatch() {
   console.log('Tab cancellation, handoff and badge checks OK');
 }
 checkDispatch().catch(err=>{console.error(err);process.exitCode=1;});
+
+async function checkGrants(){
+  const ports=[];
+  const ctx={URL,clearTimeout,setTimeout,chrome:{runtime:{onMessage:{addListener(){}},connectNative(){
+    let receive;
+    const port={onMessage:{addListener(fn){receive=fn},removeListener(){}},onDisconnect:{addListener(){}},
+      postMessage(msg){this.count++;receive({origin:url.origin,status:'ok',continuation:msg.action==='username'?'password':undefined})},
+      count:0,disconnect(){this.closed=true}};
+    ports.push(port);
+    return port;
+  }}}};
+  ctx.importScripts=file=>vm.runInNewContext(fs.readFileSync('Browser/'+file,'utf8'),ctx);
+  vm.runInNewContext(fs.readFileSync('Browser/worker.js','utf8'),ctx);
+  await ctx.nativeFill(4,url.origin,'username');
+  await ctx.nativeFill(5,url.origin,'password');
+  assert.equal(ports.length,2);
+  await ctx.nativeFill(4,url.origin,'password');
+  assert.equal(ports.length,2);
+  assert(ports[0].closed);
+  await ctx.nativeFill(4,url.origin,'password');
+  assert.equal(ports.length,3);
+  await ctx.nativeFill(4,url.origin,'username');
+  await ctx.nativeFill(4,'https://other.example.org','password');
+  assert.equal(ports.length,5);
+  assert(ports[3].closed);
+  console.log('Single-use native continuation, tab and origin checks OK');
+}
+checkGrants().catch(err=>{console.error(err);process.exitCode=1;});

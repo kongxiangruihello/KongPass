@@ -18,3 +18,7 @@ button:hover,button:focus-visible{outline:2px solid #4bb8a9;outline-offset:1px}b
 header{background:linear-gradient(115deg,#103262,#175de0)}
 :root{--accent:#175bc9}
 @media(prefers-color-scheme:dark){#toggle{color:#a6caff}}
+details{margin-top:14px;border-top:1px solid var(--stroke);padding-top:10px}summary{cursor:pointer;font-weight:600}
+#sites>div{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--stroke)}
+#sites span{flex:1;overflow-wrap:anywhere;font:12px ui-monospace,monospace}
+#sites button{padding:4px 8px}

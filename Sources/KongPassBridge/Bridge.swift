@@ -1,8 +1,9 @@
 import AppKit
 import Security
+import CryptoKit
 import VaultCore
 
-// Single request per process. Stdout is reserved for Native Messaging frames.
+// At most one explicitly authorized follow-up per native port. Stdout is reserved for Native Messaging frames.
 func authorized() -> Bool {
     guard CommandLine.arguments.dropFirst().first == BrowserID.origin else { return false }
     var code: SecCode?
@@ -55,79 +56,19 @@ func readSite() throws -> (Site,String) {
     @objc func changed(_ sender: NSPopUpButton) { button.isEnabled = sender.indexOfSelectedItem > 0 }
 }
 
-@MainActor final class AccountPicker: NSObject, NSSearchFieldDelegate {
-    let container = NSView()
-    let menu = NSPopUpButton(frame:NSRect(x:0,y:0,width:398,height:29),pullsDown:false)
-    let search = NSSearchField(frame:NSRect(x:0,y:36,width:398,height:26))
-    let button: NSButton
-    let accounts: [Item]
-    private var shortcuts = [NSButton]()
-    private var indices = [Int]()
-    init(_ matches:[Item],_ confirm:NSButton) {
-        accounts = matches
-        button = confirm
-        super.init()
-        container.frame = NSRect(x:0,y:0,width:398,height:matches.count > 1 ? 100 : 30)
-        container.addSubview(menu)
-        menu.target = self
-        menu.action = #selector(changed(_:))
-        if matches.count > 1 {
-            search.placeholderString = "按名称、拼音、用户名或分类搜索"
-            search.delegate = self
-            container.addSubview(search)
-            search.frame.origin.y = 72
-            for n in 0..<3 {
-                let shortcut = NSButton(title:"",target:self,action:#selector(pick(_:)))
-                shortcut.frame = NSRect(x:CGFloat(n*134),y:36,width:130,height:28)
-                shortcut.tag = n
-                shortcut.bezelStyle = .rounded
-                shortcut.keyEquivalent = String(n+1)
-                shortcut.keyEquivalentModifierMask = [.command]
-                shortcuts.append(shortcut)
-                container.addSubview(shortcut)
-            }
-        }
-        rebuild()
-    }
-    var selection: Item? {
-        let n = menu.indexOfSelectedItem - (accounts.count > 1 ? 1 : 0)
-        guard indices.indices.contains(n) else { return nil }
-        return accounts[indices[n]]
-    }
-    func controlTextDidChange(_ obj:Notification) { rebuild() }
-    @objc private func pick(_ sender:NSButton) {
-        guard indices.indices.contains(sender.tag) else { return }
-        menu.selectItem(at:sender.tag + 1)
-        changed(menu)
-    }
-    @objc private func changed(_ sender:NSPopUpButton) { button.isEnabled = selection != nil }
-    private func rebuild() {
-        menu.removeAllItems()
-        indices = Site.choiceIndices(accounts,query:search.stringValue)
-        if accounts.count > 1 {
-            menu.addItem(withTitle:indices.isEmpty ? "未找到匹配账户" : "请选择账户（\(indices.count)）")
-        }
-        for n in indices {
-            let item = accounts[n]
-            let mark = item.isPinned ? "📌 " : item.star ? "★ " : ""
-            menu.addItem(withTitle:"\(n+1). \(mark)\(item.login)  ·  \(item.name)  [\(item.category)]")
-        }
-        menu.selectItem(at:0)
-        for (n,shortcut) in shortcuts.enumerated() {
-            shortcut.isHidden = !indices.indices.contains(n)
-            shortcut.isEnabled = !shortcut.isHidden
-            if shortcut.isHidden { continue }
-            let item = accounts[indices[n]]
-            let label = item.login.isEmpty ? item.name : item.login
-            shortcut.title = "⌘" + String(n+1) + " " + String(label.prefix(10)) + (label.count > 10 ? "…" : "")
-            shortcut.toolTip = item.name + " · " + label + " · " + item.category
-        }
-        menu.isEnabled = !indices.isEmpty
-        button.isEnabled = selection != nil
+private struct Step {
+    let policy:FillContinuation
+    let slot:VaultSlot
+    let item:Item
+    let digest:Data
+    func valid(_ site:Site,_ mode:FillMode) throws -> Bool {
+        guard authorized(), !Projection.active(), !slot.archived,
+              policy.permits(site,step:mode,now:ProcessInfo.processInfo.systemUptime) else { return false }
+        return try Data(SHA256.hash(data:Disk.read(slot.file))) == digest
     }
 }
-
-@MainActor func request(_ site: Site, mode:FillMode) throws -> [String:String] {
+@MainActor private func request(_ site: Site, mode:FillMode, step:inout Step?) throws -> [String:String] {
+    let anchor = NSEvent.mouseLocation
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     app.activate(ignoringOtherApps:true)
@@ -142,7 +83,7 @@ func readSite() throws -> (Site,String) {
     }
     RunLoop.main.add(privacy,forMode:.modalPanel)
     defer { privacy.invalidate() }
-    let slots = VaultSlot.list().filter { $0.exists }
+    let slots = VaultSlot.available().filter { $0.exists }
     guard var slot = slots.first else { throw Failure.invalid }
     if slots.count > 1 {
         let picker = NSAlert()
@@ -190,29 +131,43 @@ func readSite() throws -> (Site,String) {
         prompt.runModal()
         return ["status":"empty"]
     }
-    prompt.informativeText = slot.name + " · " + (mode == .password ? "请核对上一步的用户名。 " : "") + "匹配到 \(matches.count) 个账户，置顶、收藏优先。核对网站后选择账户，填写后不会自动提交。"
-    if mode == .otpFill {
-        prompt.informativeText = slot.name + " · 仅向上方网站填写所选账户本期动态验证码。请核对网址和正在登录的账户。"
+    let allow = matches.contains { FillContinuation(site:site,mode:mode,item:$0,now:0) != nil }
+    guard let (selection,follow) = chooseAccount(matches,site:site,slot:slot,mode:mode,anchor:anchor,allow:allow),
+          !Projection.active(), start.duration(to:.now) < .seconds(60), authorized(), !slot.archived,
+          try Disk.read(path) == bytes, site.accepts(selection) else { throw Failure.invalid }
+    var response = try mode.response(selection,site:site)
+    if follow, let grant = FillContinuation(site:site,mode:mode,item:selection,now:ProcessInfo.processInfo.systemUptime) {
+        step = Step(policy:grant,slot:slot,item:selection,digest:Data(SHA256.hash(data:bytes)))
+        response["continuation"] = grant.mode.rawValue
     }
-    prompt.addButton(withTitle:mode.title)
-    prompt.addButton(withTitle:"取消")
-    let picker = AccountPicker(matches,prompt.buttons[0])
-    prompt.accessoryView = picker.container
-    prompt.window.initialFirstResponder = matches.count > 1 ? picker.search : picker.menu
-    guard prompt.runModal() == .alertFirstButtonReturn,
-          !Projection.active(), start.duration(to:.now) < .seconds(60), authorized(),
-          try Disk.read(path) == bytes, let selection = picker.selection, site.accepts(selection) else { throw Failure.invalid }
-    return try mode.response(selection,site:site)
+    return response
+}
+
+private func send(_ response:[String:String]) throws {
+    let payload = try JSONEncoder().encode(Projection.active() ? ["status":"privacy"] : response)
+    guard payload.count < 1024*1024 else { throw Failure.invalid }
+    var length = UInt32(payload.count).littleEndian
+    var frame = withUnsafeBytes(of:&length) { Data($0) }
+    frame.append(payload)
+    try FileHandle.standardOutput.write(contentsOf:frame)
 }
 
 @main struct NativeBridge {
 @MainActor static func main() async throws {
 guard authorized() else { exit(1) }
+let terminate:@Sendable (Notification)->Void = { _ in exit(0) }
+for name in ["com.apple.screenIsLocked","com.kongoffice.KongPass.lock"] {
+    _ = DistributedNotificationCenter.default().addObserver(forName:Notification.Name(name),object:nil,queue:.main,using:terminate)
+}
+for name in [NSWorkspace.willSleepNotification,NSWorkspace.screensDidSleepNotification,NSWorkspace.sessionDidResignActiveNotification] {
+    _ = NSWorkspace.shared.notificationCenter.addObserver(forName:name,object:nil,queue:.main,using:terminate)
+}
 let (site,action) = try readSite()
+var step:Step?
 let response: [String:String]
 if Projection.active() { response = ["status":"privacy"] }
 else if let mode = FillMode(rawValue:action) {
-    response = (try? request(site,mode:mode)) ?? ["status":"locked"]
+    response = (try? request(site,mode:mode,step:&step)) ?? ["status":"locked"]
 } else {
     guard let task = WebAction(origin:site.origin,action:action) else { exit(1) }
     let link = try task.stage()
@@ -222,12 +177,22 @@ else if let mode = FillMode(rawValue:action) {
     guard app.bundleIdentifier == "com.kongoffice.KongPass" else { exit(1) }
     response = ["status":"opened"]
 }
-let payload = try JSONEncoder().encode(Projection.active() ? ["status":"privacy"] : response)
-guard payload.count < 1024*1024 else { exit(1) }
-var length = UInt32(payload.count).littleEndian
-var frame = withUnsafeBytes(of:&length) { Data($0) }
-frame.append(payload)
-try FileHandle.standardOutput.write(contentsOf:frame)
-
+try send(response)
+guard let step, !Projection.active() else { return }
+DispatchQueue.global().asyncAfter(deadline:.now()+60) { exit(0) }
+let pending = Task.detached { try readSite() }
+guard let (target,action2) = try? await pending.value else { return }
+guard let mode = FillMode(rawValue:action2), try step.valid(target,mode) else { return }
+NSApp.activate(ignoringOtherApps:true)
+let confirm = NSAlert()
+confirm.messageText = mode.title + " · " + target.origin
+confirm.informativeText = "本次登录的最后一步 · " + step.slot.name + "\n" + step.item.name + " · " + step.item.login
+confirm.addButton(withTitle:mode.title)
+confirm.addButton(withTitle:"取消")
+guard confirm.runModal() == .alertFirstButtonReturn, try step.valid(target,mode) else {
+    try send(["status":"locked"])
+    return
+}
+try send(mode.response(step.item,site:target))
 }
 }

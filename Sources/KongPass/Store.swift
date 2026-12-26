@@ -191,6 +191,11 @@ import VaultCore
     @Published private(set) var slot = VaultSlot.personal()
     @Published var gateNotice = ""
     private var base: URL { slot.folder }
+    func renameSlot(_ target:VaultSlot,to title:String) throws {
+        guard !busy, !syncing, !updating else { throw Failure.changed }
+        let renamed = try target.rename(title)
+        if target.id == slot.id { slot = renamed }
+    }
     func select(_ target: VaultSlot) {
         guard !busy, !syncing, !updating else { return }
         lock()
@@ -270,6 +275,7 @@ import VaultCore
         return "folder." + Data(tag).base64EncodedString()
     }
     func lock() {
+        DistributedNotificationCenter.default().postNotificationName(Notification.Name("com.kongoffice.KongPass.lock"),object:nil,userInfo:nil,deliverImmediately:true)
         resetChecks()
         backupPlan = nil
         backupStatus = ""

@@ -16,6 +16,13 @@ with tempfile.TemporaryDirectory() as work,sync_playwright() as p:
         args=['--disable-extensions-except='+str(d),'--load-extension='+str(d)])
     w=ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event('serviceworker',timeout=15000)
     w.evaluate("""()=>{self.calls=[];chrome.runtime.sendNativeMessage=async(h,m)=>{calls.push(m);return {origin:m.origin,status:'ok',login:'sample',password:'demo'}}}""")
+    w.evaluate("""()=>{chrome.runtime.connectNative=host=>{
+      let onmessage,closed;
+      return {onMessage:{addListener(fn){onmessage=fn},removeListener(){}},
+        onDisconnect:{addListener(fn){closed=fn}},
+        postMessage(message){chrome.runtime.sendNativeMessage(host,message).then(onmessage)},
+        disconnect(){closed?.()}};
+    }}""")
     page=ctx.pages[0]
     page.route('**/*',lambda r:r.fulfill(content_type='text/html',body="""<!doctype html><style>input{width:320px;height:55px}form{margin:100px}</style><form onsubmit="event.preventDefault()"><input placeholder="学工号/Account ID"><br><input type=password placeholder="密码/Password"><br><button>Login</button></form>"""))
     page.goto('https://login.example.org/sso')

@@ -12,10 +12,64 @@ async function show(tabId, result) {
   await chrome.action.setBadgeText({tabId,text:ok?'✓':result==='opened'?'→':'!'});
   await chrome.action.setTitle({tabId,title:messages[result] || messages.host});
 }
+// A port belongs to a single tab and HTTPS origin. The browser holds no
+// unlocked vault and no account cache. Only the next explicit step can reuse it.
+const grants=new Map();
+function endGrant(id) {
+  const entry=grants.get(id);
+  if(!entry) return;
+  grants.delete(id);
+  clearTimeout(entry.timer);
+  entry.port.disconnect();
+}
+async function nativeFill(tabId,origin,action) {
+  const message=action==='fill'?{origin}:{target:origin,action};
+  if(!chrome.runtime.connectNative) return chrome.runtime.sendNativeMessage('com.kongoffice.kongpass',message);
+  const prev=grants.get(tabId);
+  let port;
+  if(prev && prev.origin===origin && prev.next===action && Date.now()<prev.until) {
+    port=prev.port;
+    grants.delete(tabId);clearTimeout(prev.timer);
+  } else {
+    endGrant(tabId);
+    port=chrome.runtime.connectNative('com.kongoffice.kongpass');
+  }
+  return new Promise(resolve=>{
+    let finished=false;
+    const timer=setTimeout(()=>finish({status:'locked'}),61000);
+    function finish(reply){
+      if(finished)return;
+      finished=true;clearTimeout(timer);
+      port.onMessage.removeListener(finish);
+      const next=reply?.continuation;
+      if(reply?.status==='ok' && reply.origin===origin &&
+         ((action==='username' && next==='password') || (['fill','password'].includes(action) && next==='otpFill'))) {
+        grants.set(tabId,{port,origin,next,until:Date.now()+60000,timer:setTimeout(()=>endGrant(tabId),60000)});
+        delete reply.continuation;
+      } else { port.disconnect(); }
+      resolve(reply);
+    }
+    port.onDisconnect.addListener(()=>{
+      const failed=chrome.runtime.lastError;
+      if(grants.get(tabId)?.port===port) endGrant(tabId);
+      if(!finished) finish({status:failed?'host':'locked'});
+    });
+    port.onMessage.addListener(finish);
+    try {port.postMessage(message);} catch {finish({status:'host'});}
+  });
+}
+chrome.tabs?.onRemoved?.addListener(endGrant);
+chrome.tabs?.onUpdated?.addListener((id,change)=>{
+  const entry=grants.get(id);
+  if(entry && change.url && new URL(change.url).origin!==entry.origin) endGrant(id);
+});
+chrome.permissions?.onRemoved?.addListener(()=>{for(const id of grants.keys()) endGrant(id);});
+
 const running = new Set();
 async function perform({action,tabId,href,doc}) {
   if (running.has(tabId)) return 'locked';
   running.add(tabId);
+  let delivered=false;
   const current = async () => {
     const latest = await chrome.tabs.get(tabId);
     return latest.active && latest.url===href && !latest.pendingUrl;
@@ -36,7 +90,7 @@ async function perform({action,tabId,href,doc}) {
     if (pre?.result !== 'ready') return pre?.result || 'page';
     if (pre.documentId!==doc || !(await current())) return 'page';
     await chrome.action.setBadgeText({tabId,text:'…'});
-    const reply = await chrome.runtime.sendNativeMessage('com.kongoffice.kongpass',action==='fill'?{origin}:{target:origin,action});
+    const reply = await nativeFill(tabId,origin,action);
     if (reply?.status !== 'ok') return reply?.status || 'host';
     const now = await chrome.tabs.get(tabId);
     if (!now.active || now.url !== tab.url || now.pendingUrl || reply.origin !== origin) return 'page';
@@ -46,9 +100,10 @@ async function perform({action,tabId,href,doc}) {
     if (action === 'otpFill' && (Object.keys(reply).some(k=>!['origin','status','code','expires'].includes(k)) ||
         !/^(?:[0-9]{6}|[0-9]{8})$/.test(reply.code) || !Number.isSafeInteger(reply.expires))) return 'host';
     const [out] = await chrome.scripting.executeScript({target,func:fillPage,args:[origin,token,reply,action]});
+    delivered=['named','ok','coded'].includes(out?.result);
     return out?.result || 'page';
   } catch { return 'host'; }
-  finally { running.delete(tabId); }
+  finally { if(!delivered) endGrant(tabId); running.delete(tabId); }
 }
 chrome.runtime.onMessage.addListener((msg,sender,respond)=>{
   if (sender.url!==chrome.runtime.getURL('popup.html') || !['fill','username','password','otp','otpFill','prepare','change','register','update','matches'].includes(msg?.action)) return false;

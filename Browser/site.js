@@ -76,3 +76,35 @@ async function setupHints(tab) {
     };
   } catch {status.textContent='无法读取站点设置，请重新加载孔钥扩展。';}
 }
+
+function manageSites(){
+  const panel=document.getElementById('permissions'), list=document.getElementById('sites');
+  async function render(){
+    const scripts=await chrome.scripting.getRegisteredContentScripts();
+    list.replaceChildren();
+    for(const script of scripts) {
+      if(!script.id.startsWith('kp-') || script.matches.length!==1) continue;
+      const site=hintSite(script.matches[0]);
+      if(!site || site.id!==script.id || site.pattern!==script.matches[0]) continue;
+      const row=document.createElement('div'), name=document.createElement('span'), remove=document.createElement('button');
+      name.textContent=site.origin;
+      remove.textContent='撤销';
+      remove.onclick=async()=>{
+        remove.disabled=true;
+        try {
+          await chrome.scripting.unregisterContentScripts({ids:[site.id]});
+          await chrome.permissions.remove({origins:[site.pattern]});
+          const notes=await chrome.storage.session.get(null);
+          for(const [key,note] of Object.entries(notes)) if(key.startsWith('reminder:') && note.origin===site.origin) {
+            await chrome.storage.session.remove(key);
+            await chrome.action.setBadgeText({tabId:Number(key.split(':')[1]),text:''}).catch(()=>{});
+          }
+          location.reload();
+        } catch {list.textContent='未能完成撤销，请在浏览器的扩展设置中检查网站访问权限。';}
+      };
+      row.append(name,remove);list.append(row);
+    }
+    if(!list.childElementCount)list.textContent='暂无已开启的网站';
+  }
+  panel.ontoggle=()=>{if(panel.open)render().catch(()=>{list.textContent='读取失败，请重新加载扩展。';});};
+}

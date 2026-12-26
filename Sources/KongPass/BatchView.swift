@@ -137,7 +137,7 @@ struct BatchView: View {
                 Button("核对并执行…") { confirm = true }.buttonStyle(.borderedProminent).disabled(!ready)
             }
         }.padding(22).frame(width:660,height:510).disabled(working).interactiveDismissDisabled(working)
-        .onAppear { ids = preselected.intersection(rows.map(\.id)); targets = VaultSlot.list().filter { $0.exists && $0.id != s.slot.id } }
+        .onAppear { ids = preselected.intersection(rows.map(\.id)); targets = VaultSlot.available().filter { $0.exists && $0.id != s.slot.id } }
         .onChange(of:destination) { _,_ in password = "" }
         .onChange(of:choice) { _,_ in password = ""; value = "" }
         .alert("确认\(choice.rawValue)？",isPresented:$confirm) {

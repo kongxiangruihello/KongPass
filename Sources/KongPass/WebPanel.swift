@@ -84,7 +84,7 @@ struct WebPanel: View {
                 }
             }.foregroundStyle(.secondary)
             if registering {
-                Text(preparing ? "下一步生成新账户草稿。填好用户名后复制新密码，网站接受后再保存。" : "确认注册成功后，在孔钥中手动输入账户信息。")
+                Text(preparing ? "下一步生成新账户草稿。填好用户名后复制新密码，网站接受后再保存。" : "确认登录或注册成功后，核对网站并在孔钥内录入账户。网页输入的密码不会自动保存。")
                 if !rows.isEmpty { Text("此站点已有匹配记录，请先核对，避免重复创建。").foregroundStyle(.orange) }
             } else {
                 TextField("搜索名称、拼音、用户名或分类",text:$search).textFieldStyle(.roundedBorder)
@@ -117,7 +117,7 @@ struct WebPanel: View {
         }.padding(24).frame(width:490)
         .onAppear { if rows.count == 1 { selection = rows.first?.id } }
         .onChange(of:search) { selection = nil }
-        .alert(registering ? "已在网站完成注册？" : "已在网站修改密码？",isPresented:$confirm) {
+        .alert(registering ? "已在网站成功登录或注册？" : "已在网站修改密码？",isPresented:$confirm) {
             Button("继续编辑") { proceed() }
             Button("取消",role:.cancel) {}
         } message: {

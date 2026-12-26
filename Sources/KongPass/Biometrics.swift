@@ -44,7 +44,7 @@ struct BrowserSettings: View {
                     do {
                         try BrowserConfig.install()
                         NSWorkspace.shared.activateFileViewerSelecting([BrowserConfig.folder])
-                        message = "已配置扩展 3.3.0。首次使用请加载 Extension 文件夹，已安装请在扩展管理页点重新加载。"
+                        message = "已配置扩展 3.6.0。首次使用请加载 Extension 文件夹，已安装请在扩展管理页点重新加载。"
                     } catch { message = "配置失败。请将完整应用移到应用程序目录，重新打开后再试。" }
                 }
                 Button("断开连接") {
@@ -55,6 +55,6 @@ struct BrowserSettings: View {
             Text("Chrome 打开 chrome://extensions，Edge 打开 edge://extensions。启用开发者模式，点「加载已解压的扩展程序」，选择 Extension 文件夹。").textSelection(.enabled)
             if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
         } header: { Label("浏览器自动填充",systemImage:"globe") }
-        footer: { Text("更新到扩展 3.3.0 后请重新加载。在 HTTPS 登录页按 ⇧⌘K，点「在此网站开启输入框提示」并允许访问。仅对已授权网站生效。") }
+        footer: { Text("更新到扩展 3.6.0 后请重新加载。在 HTTPS 登录页按 ⇧⌘K，点「在此网站开启输入框提示」并允许访问。仅对已授权网站生效。") }
     }
 }
