@@ -7,6 +7,18 @@ on:
 permissions:
   contents: read
 jobs:
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/inline"
+          source "$RUNNER_TEMP/inline/bin/activate"
+          pip install playwright==1.55.0
+          python -m playwright install chromium
+          python BrowserTests/inline.py
   verify:
     runs-on: macos-15-intel
     steps:
@@ -35,8 +47,8 @@ jobs:
           name: KongPass
           path: dist/*
   publish:
-    needs: verify
-    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 3.2.0]')
+    needs: [verify, browser]
+    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 3.3.0]')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -46,6 +58,6 @@ jobs:
           name: KongPass
       - run: |
           sha256sum -c SHA256SUMS
-          gh release create v3.2.0 KongPass-3.2.0.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 3.2.0 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。账户列表改为整行点击打开，保留键盘、批量选择和拖动分类。蓝底白钥匙图标，更新锁定页、概览、侧栏、详情、快速访问与设置界面。备份与导入收纳到侧栏同名菜单。旧版保存可能丢失新字段，请先在两台 Mac 分别备份、升级再同步。沿用 2.4.0 扩展。建议升级前导出加密备份。独立签名未配置，仍采用 GitHub 摘要校验。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
+          gh release create v3.3.0 KongPass-3.3.0.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 3.3.0 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。Chrome 和 Edge 扩展 3.3.0 新增按站点授权的输入框提示、SSO 识别和提交后保存或更新提醒。请在孔钥设置中重新配置扩展，在浏览器重新加载后到登录页按 ⇧⌘K 开启提示。账户在本机验证后选择，网站提交结果由用户确认。建议升级前导出加密备份。独立签名未配置，仍采用 GitHub 摘要校验。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
         env:
           GH_TOKEN: ${{ github.token }}

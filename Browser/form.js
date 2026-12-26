@@ -1,7 +1,7 @@
 // Runs in the top document's isolated world only. Never submit a form.
 function fillPage(origin, token, account, mode = "fill") {
   const previous = globalThis.kpPending;
-  if (previous && mode !== "scan") previous.cancel();
+  if (previous && mode !== "scan" && mode !== 'hint') previous.cancel();
   if (window !== top || location.protocol !== 'https:' || location.origin !== origin ||
       document.visibilityState !== 'visible') return 'page';
   function visible(el) {
@@ -20,7 +20,11 @@ function fillPage(origin, token, account, mode = "fill") {
   const passwords = shown.filter(e=>e.type === 'password');
   const fresh = passwords.filter(e=>/new-password/i.test(e.autocomplete));
   if (fresh.length) {
-    if (mode !== 'scan') return 'form';
+    if (mode === 'hint') {
+      const p = fresh[0].form;
+      if (!p || document.activeElement?.form !== p || !passwords.includes(document.activeElement) ||
+          !sameSite(p.getAttribute('action'))) return 'form';
+    } else if (mode !== 'scan') return 'form';
     return passwords.some(e=>e.form === fresh[0].form && /current-password/i.test(e.autocomplete)) ? 'update' : 'register';
   }
   const codes = shown.filter(e=>/(^|\s)one-time-code(\s|$)/i.test(e.autocomplete));
@@ -30,6 +34,7 @@ function fillPage(origin, token, account, mode = "fill") {
         fields.some(e=>e!==code && e.form===parent && (e.type==='password'||/one-time-code/i.test(e.autocomplete))) ||
         !sameSite(parent.getAttribute('action')) ||
         Array.from(document.querySelectorAll('[formaction]')).some(e=>e.form===parent && !sameSite(e.formAction))) return 'form';
+    if (mode==='hint') return document.activeElement===code ? 'otp' : 'form';
     if (code.value) return 'occupied';
     if (mode==='scan') return 'otp';
     if (mode!=='otpFill') return 'form';
@@ -48,10 +53,12 @@ function fillPage(origin, token, account, mode = "fill") {
   const names = shown.filter(e=>/^(email|text|tel)$/.test(e.type) &&
     !/one-time-code|new-password|current-password/i.test(e.autocomplete));
   const marked = e=>/(^|\s)username(\s|$)/i.test(e.autocomplete);
+  const accountID = e => /^(?:username|user_?id|account(?:\s*id)?|学工号(?:\s*\/\s*account\s*id)?|工号|学号)$/i.test((e.placeholder||'').trim()) ||
+      /^(?:username|user_?id|account_?id)$/i.test(e.name || e.id || '');
   const firstStep = passwords.length === 0;
   let pass, user, form;
   if (firstStep) {
-    if (names.length !== 1 || !marked(names[0]) || fields.some(e=>e.type === 'password' && e.form === names[0].form)) return 'form';
+    if (names.length !== 1 || !(marked(names[0]) || accountID(names[0])) || fields.some(e=>e.type === 'password' && e.form === names[0].form)) return 'form';
     user = names[0];
     form = user.form;
   } else {
@@ -59,7 +66,8 @@ function fillPage(origin, token, account, mode = "fill") {
     pass = passwords[0];
     form = pass.form;
     const same = names.filter(e=>e.form === form);
-    const explicit = same.filter(marked);
+    let explicit = same.filter(marked);
+    if (!explicit.length && same.length > 1) explicit = same.filter(accountID);
     if (same.length > 1 && explicit.length !== 1) return 'form';
     user = explicit[0] || same[0];
   }
@@ -72,8 +80,10 @@ function fillPage(origin, token, account, mode = "fill") {
   }
   if (!sameSite(form.getAttribute('action')) ||
       Array.from(document.querySelectorAll('[formaction]')).some(e=>e.form === form && !sameSite(e.formAction))) return 'form';
-  if (pass?.value || (firstStep && user.value)) return 'occupied';
+
   const kind = firstStep ? 'username' : user ? 'fill' : 'password';
+  if (mode === 'hint') return (user && document.activeElement===user || pass && document.activeElement===pass) ? kind : 'form';
+  if (pass?.value || (firstStep && user.value)) return 'occupied';
   if (mode === 'scan') return kind;
   if (mode !== kind) return 'form';
   function arm(binding) {

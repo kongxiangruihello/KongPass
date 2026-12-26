@@ -1,0 +1,48 @@
+"""Exercise the packaged scripts in a temporary Chromium profile with a synthetic login."""
+import tempfile,shutil,json,base64
+from pathlib import Path
+from playwright.sync_api import sync_playwright, expect
+
+with tempfile.TemporaryDirectory() as work,sync_playwright() as p:
+    d=Path(work)/'ext'
+    shutil.copytree('Browser',d)
+    (d/'icon.png').write_bytes(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='))
+    m=json.loads((d/'manifest.json').read_text())
+    assert 'host_permissions' not in m and 'content_scripts' not in m
+    # Pre-authorize only this fake host for the headless test.
+    m['host_permissions']=['https://login.example.org/*']
+    (d/'manifest.json').write_text(json.dumps(m))
+    ctx=p.chromium.launch_persistent_context(work+'/profile',channel='chromium',headless=True,
+        args=['--disable-extensions-except='+str(d),'--load-extension='+str(d)])
+    w=ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event('serviceworker',timeout=15000)
+    w.evaluate("""()=>{self.calls=[];chrome.runtime.sendNativeMessage=async(h,m)=>{calls.push(m);return {origin:m.origin,status:'ok',login:'sample',password:'demo'}}}""")
+    page=ctx.pages[0]
+    page.route('**/*',lambda r:r.fulfill(content_type='text/html',body="""<!doctype html><style>input{width:320px;height:55px}form{margin:100px}</style><form onsubmit="event.preventDefault()"><input placeholder="学工号/Account ID"><br><input type=password placeholder="密码/Password"><br><button>Login</button></form>"""))
+    page.goto('https://login.example.org/sso')
+    user=page.locator('input').first
+    user.click()
+    host=page.locator('html>div')
+    expect(host).to_have_count(0)
+    w.evaluate("""async()=>chrome.scripting.registerContentScripts([{id:'kp-login.example.org',matches:['https://login.example.org/*'],js:['form.js','inline.js']}])""")
+    page.reload()
+    user.click()
+    expect(host).to_be_visible()
+    assert not w.evaluate('calls')
+    page.keyboard.press('Escape')
+    expect(host).to_have_count(0)
+    user.click()
+    expect(host).to_be_visible()
+    host.click()
+    expect(user).to_have_value('sample')
+    expect(page.locator('input').last).to_have_value('demo')
+    assert w.evaluate('calls')==[{'origin':'https://login.example.org'}]
+    page.locator('input').last.fill('fixture')
+    page.locator('button').click()
+    page.wait_for_timeout(700)
+    data=w.evaluate('chrome.storage.session.get(null)')
+    assert len(data)==1 and set(next(iter(data.values())))=={'origin','until','update'}
+    page.goto('https://other.example.org/login')
+    user.click()
+    expect(host).to_have_count(0)
+    print('SSO hint, dismissal, click, mock fill, submit reminder and host isolation OK')
+    ctx.close()

@@ -12,7 +12,7 @@ swift release/Icon.swift
 iconutil -c icns .build/KongPass.iconset -o "$app/Contents/Resources/KongPass.icns"
 helper="$app/Contents/Helpers/KongPassBridge"
 mkdir -p "$app/Contents/Helpers" "$app/Contents/Resources/Browser"
-cp Browser/{manifest.json,form.js,worker.js,popup.html,popup.js,popup.css} "$app/Contents/Resources/Browser/"
+cp Browser/{manifest.json,form.js,site.js,inline.js,worker.js,popup.html,popup.js,popup.css} "$app/Contents/Resources/Browser/"
 cp .build/KongPass.iconset/icon_128x128.png "$app/Contents/Resources/Browser/icon.png"
 for arch in arm64 x86_64; do
     swift build -c release --arch "$arch"

@@ -1,4 +1,5 @@
 importScripts('form.js');
+importScripts('site.js');
 const messages = {
   expired:'验证码即将失效，请稍后重新点击', privacy:'投影隐私模式已开启，请先在孔钥退出', coded:'已填写动态验证码，请核对后自行提交',
   named:'已填写用户名，请自行继续。密码页请再次点击孔钥', opened:'请在孔钥中确认操作', page:'请在当前 HTTPS 登录页重新点击', form:'请显示一个完整的同站登录表单，不支持内嵌框架或注册页',
@@ -56,4 +57,50 @@ chrome.runtime.onMessage.addListener((msg,sender,respond)=>{
     respond(messages[result] || messages.host);
   });
   return true;
+});
+
+// Only isolated top-frame code may start a request. Derive tab, document and
+// origin from the browser. No username or password goes back to the overlay.
+async function inlineRequest(msg,sender) {
+  const tabId=sender.tab?.id, doc=sender.documentId;
+  if(!Number.isInteger(tabId) || !doc || sender.frameId!==0 || sender.id!==chrome.runtime.id) return 'page';
+  const site=hintSite(sender.url);
+  if(!site || sender.origin!==site.origin || !await enabled(site)) return 'page';
+  if(msg.kind==='enabled') return 'enabled';
+  if(msg.kind==='notice') {
+    const key=pendingKey(tabId), note=(await chrome.storage.session.get(key))[key];
+    return note?.origin===site.origin && note.until>Date.now() ? (note.update?'renew':'remember') : 'none';
+  }
+  if(msg.kind==='submitted') {
+    const key=pendingKey(tabId);
+    const note={origin:site.origin,update:msg.update===true,until:Date.now()+120000};
+    await chrome.storage.session.set({[key]:note});
+    chrome.alarms.create(key,{when:note.until});
+    await chrome.action.setBadgeBackgroundColor({tabId,color:'#175bc9'});
+    await chrome.action.setBadgeText({tabId,text:'?'});
+    return 'savedHint';
+  }
+  if(msg.kind!=='choose'|| !['fill','username','password','otpFill','prepare','change'].includes(msg.mode)) return 'page';
+  const result=await perform({action:msg.mode,tabId,href:sender.url,doc});
+  await show(tabId,result).catch(()=>{});
+  return result;
+}
+chrome.runtime.onMessage.addListener((msg,sender,respond)=>{
+  if(!msg?.inline) return false;
+  inlineRequest(msg,sender).then(result=>respond({result,text:messages[result]||''})).catch(()=>respond({result:'host',text:messages.host}));
+  return true;
+});
+chrome.tabs?.onRemoved?.addListener(id=>chrome.storage.session.remove(pendingKey(id)));
+chrome.alarms?.onAlarm.addListener(async({name})=>{
+  if(!/^reminder:\d+$/.test(name)) return;
+  const note=(await chrome.storage.session.get(name))[name];
+  if(!note || note.until>Date.now()) return;
+  await chrome.storage.session.remove(name);
+  const tabId=Number(name.split(':')[1]);
+  if(await chrome.action.getBadgeText({tabId}).catch(()=>null)==='?') await chrome.action.setBadgeText({tabId,text:''}).catch(()=>{});
+});
+chrome.tabs?.onUpdated?.addListener(async(tabId,change)=>{
+  if(change.status!=='complete') return;
+  const key=pendingKey(tabId), note=(await chrome.storage.session.get(key))[key];
+  if(note && note.until>Date.now()) await chrome.action.setBadgeText({tabId,text:'?'}).catch(()=>{});
 });

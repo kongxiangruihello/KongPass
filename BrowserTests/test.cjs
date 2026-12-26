@@ -4,7 +4,7 @@ const manifest = JSON.parse(fs.readFileSync('Browser/manifest.json'));
 const id = crypto.createHash('sha256').update(Buffer.from(manifest.key,'base64')).digest('hex').slice(0,32)
     .replace(/./g,x=>String.fromCharCode(97+parseInt(x,16)));
 assert(fs.readFileSync('Sources/VaultCore/BrowserID.swift','utf8').includes('chrome-extension://'+id+'/'));
-assert.deepEqual(manifest.permissions,['activeTab','scripting','nativeMessaging']);
+assert.deepEqual(manifest.permissions,['activeTab','scripting','nativeMessaging','storage','alarms']);
 const url = new URL('https://login.example.org/login');
 const form = {getAttribute:()=>'/sign-in',querySelectorAll:()=>[]};
 class Input {
@@ -104,6 +104,25 @@ const scan=()=>env.fillPage(url.origin,null,null,'scan');
 env.top=win;
 form.getAttribute=()=>'/sign-in';
 assert.equal(scan(),'fill');
+assert.equal(env.hintSite('https://sso.example.org/login').pattern,'https://sso.example.org/*');
+for (const raw of ['http://example.org','https://u@example.org','https://example.org:8443','https://localhost']) assert.equal(env.hintSite(raw),null);
+const hint=()=>env.fillPage(url.origin,null,null,'hint');
+const captcha=new Input('text',260);
+user.placeholder='学工号/Account ID';
+fields.push(captcha);
+document.activeElement=captcha;
+assert.equal(hint(),'form');
+document.activeElement=user;
+assert.equal(hint(),'fill');
+document.activeElement=pass;
+assert.equal(hint(),'fill');
+form.getAttribute=()=> 'https://other.example.org/login';
+assert.equal(hint(),'form');
+form.getAttribute=()=>'/sign-in';
+fields.pop();
+user.placeholder='';
+assert.equal(env.kpPending,undefined);
+console.log('Inline focus, SSO with captcha, host and cross-site restrictions OK');
 pass.autocomplete='new-password';
 assert.equal(scan(),'register');
 const current=new Input('password',210);
@@ -153,7 +172,7 @@ console.log('Popup form classification OK');
 async function checkPopup() {
   const html=fs.readFileSync('Browser/popup.html','utf8');
   assert(html.indexOf('src="form.js"')>=0 && html.indexOf('src="form.js"')<html.indexOf('src="popup.js"'));
-  assert.equal(manifest.version,'2.4.0');
+  assert.equal(manifest.version,'3.3.0');
   for (const mode of ['username','password','fill','otp','register','update','form','occupied','page']) {
     const nodes={};
     for (const [,id] of html.matchAll(/id="(\w+)"/g)) nodes[id]={id,classList:{add(){}}};

@@ -1,0 +1,114 @@
+(() => {
+  if(window!==top || location.protocol!=='https:' || location.port || new URL(location.href).username ||
+     new URL(location.href).password || globalThis.kpHints) return;
+  const watch=new AbortController(), signal=watch.signal;
+  const send=(kind,extra={})=>chrome.runtime.sendMessage({inline:true,kind,...extra});
+  let field,host,mode,tip,timeout,serial=0,filled,frame;
+  function clear() {
+    serial++;
+    cancelAnimationFrame(frame);
+    clearTimeout(timeout);
+    host?.remove();
+    host=field=tip=mode=null;
+  }
+  function stop() {
+    clear();watch.abort();delete globalThis.kpHints;
+    chrome.runtime.onMessage.removeListener(revoke);
+  }
+  function revoke(msg){if(msg?.stopHints) stop();}
+  chrome.runtime.onMessage.addListener(revoke);
+  globalThis.kpHints=true;
+  function place(){
+    if(!host) return;
+    if(!field?.isConnected || field!==document.activeElement) return clear();
+    const r=field.getBoundingClientRect();
+    if(r.width<90 || r.height<18 || r.right<24 || r.bottom<20 || r.left>innerWidth || r.top>innerHeight) return clear();
+    const left=Math.max(0,Math.min(innerWidth-30,r.right-35));
+    host.style.setProperty('left',left+'px','important');
+    host.style.setProperty('top',(r.top+r.height/2-13)+'px','important');
+    tip.style.left=Math.max(4,Math.min(innerWidth-222,r.left))-left+'px';
+    tip.style.top=(r.top>64 ? -r.height/2-40 : r.height/2+19)+'px';
+  }
+  const labels={fill:'选择账户并填写',username:'选择账户填写用户名',password:'选择账户填写密码',
+    otp:'选择账户填写验证码',register:'生成新账户密码',update:'生成替换密码'};
+  async function focus(input) {
+    clear();
+    if(!(input instanceof HTMLInputElement) || input!==document.activeElement || signal.aborted) return;
+    const kind=fillPage(location.origin,null,null,'hint');
+    if(!Object.hasOwn(labels,kind)) return;
+    const token=serial;
+    try {
+      if((await send('enabled'))?.result!=='enabled') return stop();
+    } catch {return stop();}
+    if(token!==serial || input!==document.activeElement || signal.aborted || !input.isConnected) return;
+    field=input;mode=kind;
+    host=document.createElement('div');
+    host.style.cssText='all:initial!important;display:block!important;position:fixed!important;width:26px!important;height:26px!important;z-index:2147483647!important;';
+    const root=host.attachShadow({mode:'closed'});
+    const style=document.createElement('style');
+    style.textContent='button{all:initial;position:absolute;box-sizing:border-box;cursor:pointer;background:#165adc;color:white;font:600 13px/1.4 -apple-system,sans-serif;border-radius:8px;box-shadow:0 3px 12px #00205135}button:hover{background:#0d439d}button:disabled{cursor:wait}.key{display:grid;place-items:center;width:26px;height:26px}.tip{padding:9px 12px;width:max-content;max-width:218px;border:1px solid #ccdaef;background:white;color:#123b78}.tip:hover{background:#edf4ff}';
+    const key=document.createElement('button');
+    key.className='key';key.title='孔钥 · '+labels[kind];key.tabIndex=-1;
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('width','19');svg.setAttribute('height','19');
+    const path=document.createElementNS(svg.namespaceURI,'path');
+    path.setAttribute('fill','white');path.setAttribute('fill-rule','evenodd');
+    path.setAttribute('d','M12 12A6 6 0 1 1 14 14L11 17L9 15L7 17L9 19L6 22H2V18Z M16 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0');
+    svg.append(path);key.append(svg);
+    tip=document.createElement('button');tip.className='tip';tip.tabIndex=-1;
+    tip.textContent='孔钥 · '+labels[kind];
+    const label=tip;
+    for(const b of [key,tip]) {
+      b.onmousedown=e=>e.preventDefault();
+      b.onclick=async e=>{
+        if(!e.isTrusted || e.button!==0 || input!==field || token!==serial ||
+           input!==document.activeElement || fillPage(location.origin,null,null,'hint')!==mode) return;
+        e.stopPropagation();
+        key.disabled=label.disabled=true;label.textContent='请在孔钥中验证并选择账户';
+        try {
+          const response=await send('choose',{mode:({otp:'otpFill',register:'prepare',update:'change'})[kind]||kind});
+          if(['ok'].includes(response?.result) && input.form) filled=input.form;
+          label.textContent=response?.text||'请重新打开孔钥扩展';
+        } catch {label.textContent='请重新加载孔钥扩展';}
+        if(token===serial) timeout=setTimeout(clear,3600);
+      };
+    }
+    root.append(style,key,tip);document.documentElement.append(host);place();
+  }
+  document.addEventListener('focusin',e=>{if(e.isTrusted) focus(e.target);},{capture:true,signal});
+  document.addEventListener('focusout',e=>{if(e.target===field) clear();},{capture:true,signal});
+  document.addEventListener('click',e=>{
+    if(e.isTrusted && !host && e.target===document.activeElement) focus(e.target);
+  },{capture:true,signal});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape') clear();},{capture:true,signal});
+  document.addEventListener('input',e=>{if(e.isTrusted){filled=null;clear();}},{capture:true,signal});
+  for(const name of ['resize','scroll']) window.addEventListener(name,()=>{
+    if(host){cancelAnimationFrame(frame);frame=requestAnimationFrame(place);}
+  },{capture:true,signal});
+  window.addEventListener('pagehide',clear,{signal});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)clear();},{signal});
+  let notification;
+  function remind(result) {
+    if(!['renew','remember'].includes(result) || signal.aborted || notification) return;
+    notification=document.createElement('div');
+    notification.style.cssText='all:initial!important;display:block!important;position:fixed!important;bottom:18px!important;right:18px!important;z-index:2147483646!important;pointer-events:none!important;';
+    const badge=document.createElement('div');
+    badge.style.cssText='color:white;background:#164fae;font:500 14px/1.6 -apple-system,sans-serif;border-radius:12px;padding:12px 16px;box-shadow:0 4px 16px #1234;max-width:300px';
+    badge.textContent=result==='renew'?'改密成功？按 ⇧⌘K 在孔钥更新密码。':'登录或注册成功？按 ⇧⌘K 在孔钥保存或更新账户。';
+    notification.attachShadow({mode:'closed'}).append(badge);
+    document.documentElement.append(notification);
+    setTimeout(()=>{notification.remove();notification=null;},9000);
+  }
+  send('notice').then(r=>remind(r?.result)).catch(()=>{});
+  // A submit event does not prove acceptance. Record only the kind of reminder.
+  document.addEventListener('submit',e=>{
+    const form=e.target;
+    if(!e.isTrusted || !navigator.userActivation.hasBeenActive || form===filled ||
+       !(form instanceof HTMLFormElement) || new URL(e.submitter?.formAction && e.submitter.hasAttribute('formaction') ? e.submitter.formAction : form.action,location.href).origin!==location.origin) return;
+    const passwords=Array.from(form.elements).filter(x=>x.type==='password' && !x.disabled);
+    if(!passwords.length) return;
+    const update=passwords.some(x=>x.autocomplete==='new-password') && passwords.some(x=>x.autocomplete==='current-password');
+    send('submitted',{update}).then(r=>{if(r?.result==='savedHint') remind(update?'renew':'remember');}).catch(()=>{});
+  },{capture:true,signal});
+  if(document.hasFocus()) focus(document.activeElement);
+})();

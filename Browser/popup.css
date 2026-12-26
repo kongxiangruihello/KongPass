@@ -12,3 +12,9 @@ button.primary{background:var(--accent);color:white;grid-column:1/-1;font-size:1
 button.wide{grid-column:1/-1}
 button:hover,button:focus-visible{outline:2px solid #4bb8a9;outline-offset:1px}button:disabled{opacity:.5;cursor:default}
 @media(prefers-color-scheme:dark){:root{--canvas:#14222b;--ink:#edf7f4;--muted:#b2c9c7;--card:#20333d;--accent:#08766b;--stroke:#36525b}}
+#toggle{width:100%;margin-top:14px;color:var(--accent);font-weight:600}
+#reminder{background:var(--card);border:1px solid var(--stroke);padding:10px;border-radius:12px;margin-bottom:14px}
+#reminder button{padding:6px}
+header{background:linear-gradient(115deg,#103262,#175de0)}
+:root{--accent:#175bc9}
+@media(prefers-color-scheme:dark){#toggle{color:#a6caff}}

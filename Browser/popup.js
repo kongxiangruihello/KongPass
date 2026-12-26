@@ -11,6 +11,7 @@ const labels = {
 };
 async function start() {
   const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
+  if (typeof setupHints === "function") await setupHints(tab);
   const url = new URL(tab.url);
   if (url.protocol !== 'https:' || url.username || url.password || tab.pendingUrl) throw Error();
   get('origin').textContent=url.origin;
