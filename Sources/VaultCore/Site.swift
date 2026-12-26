@@ -12,7 +12,7 @@ public struct Site: Equatable {
               parts.user == nil, parts.password == nil, let host = parts.host?.lowercased() else { return nil }
         let authority = url.dropFirst(8).prefix { !"/?#".contains($0) }
         guard authority.utf8.allSatisfy({ $0 < 128 }), host.count <= 253, host.contains("."),
-              host.range(of:"^[a-z0-9.-]+$",options:.regularExpression) != nil else { return nil }
+              host.utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || $0 == 46 || $0 == 45 }) else { return nil }
         for label in host.split(separator:".",omittingEmptySubsequences:false) {
             guard !label.isEmpty, label.count <= 63, label.first != "-",label.last != "-" else { return nil }
         }
@@ -20,6 +20,14 @@ public struct Site: Equatable {
         guard (1...65535).contains(port),
               authority.lowercased() == host + (parts.port == nil ? "" : ":\(port)") else { return nil }
         origin = "https://" + host + (port == 443 ? "" : ":\(port)")
+    }
+    public func fillChoices(_ list:[Item]) -> [Item] {
+        list.filter { !$0.password.isEmpty && accepts($0) }.sorted {
+            if $0.isPinned != $1.isPinned { return $0.isPinned }
+            if $0.star != $1.star { return $0.star }
+            let order = $0.name.localizedStandardCompare($1.name)
+            return order == .orderedSame ? $0.login.localizedStandardCompare($1.login) == .orderedAscending : order == .orderedAscending
+        }
     }
     public func accepts(_ item: Item) -> Bool {
         guard item.info.type == .login, let main = Site(item.site,saved:true) else { return false }

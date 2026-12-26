@@ -50,10 +50,12 @@ public struct Audit {
         return active[finding] ?? []
     }
     public init(_ items: [Item], now: Date = Date()) {
-        let accounts = items.filter { $0.info.type == .login }
-        total = accounts.count
+        var count = 0
+        var mutedAccounts = [UUID:[String]]()
         var first = [Data:UUID]()
-        for i in accounts {
+        for i in items where i.info.type == .login {
+            count += 1
+            if let checks = i.info.mutedChecks, !checks.isEmpty { mutedAccounts[i.id] = checks }
             if Self.reason(i) != nil { weak.insert(i.id) }
             let aliases = i.info.otherSites ?? []
             if ((!i.site.isEmpty || !aliases.isEmpty) && Site(i.site,saved:true) == nil) ||
@@ -72,17 +74,18 @@ public struct Audit {
                 reused.insert(i.id)
             } else { first[key] = i.id }
         }
+        total = count
         passed = total - weak.union(reused).count
         if total > 0 { score = 100 * passed / total }
         raw[.weak] = weak
         raw[.reuse] = reused
         raw[.site] = review
         var muted = [Finding:Set<UUID>]()
-        for account in accounts {
-            for key in account.info.mutedChecks ?? [] {
-                if let finding = Finding(rawValue:key), raw[finding]?.contains(account.id) == true {
-                    muted[finding,default:[]].insert(account.id)
-                    ignored.insert(account.id)
+        for (id,checks) in mutedAccounts {
+            for key in checks {
+                if let finding = Finding(rawValue:key), raw[finding]?.contains(id) == true {
+                    muted[finding,default:[]].insert(id)
+                    ignored.insert(id)
                 }
             }
         }
@@ -98,11 +101,12 @@ public struct Audit {
 
     public static func reason(_ i: Item) -> String? {
         let p = i.password
-        if p.count < 15 { return "密码不足 15 个字符" }
+        let length = p.count
+        if length < 15 { return "密码不足 15 个字符" }
         if !i.login.isEmpty && p.lowercased() == i.login.lowercased() { return "密码与用户名相同" }
         if Set(p).count <= 3 { return "密码字符高度重复" }
-        for n in 1...8 where p.count % n == 0 {
-            if String(repeating:String(p.prefix(n)),count:p.count/n) == p { return "短片段重复出现" }
+        for n in 1...8 where length % n == 0 {
+            if String(repeating:String(p.prefix(n)),count:length/n) == p { return "短片段重复出现" }
         }
         return nil
     }

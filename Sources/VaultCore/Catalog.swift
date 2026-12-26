@@ -16,6 +16,13 @@ public struct Catalog {
         guard let key = AccountKey(item) else { return [] }
         return (duplicateGroups[key] ?? []).filter { $0 != item.id }.compactMap { self.item($0) }
     }
+    private let origins: [String:[Int]]
+    public let reviewIDs: Set<UUID>
+    public let nextReview: Date?
+    public func alternatives(_ item:Item) -> [Item] {
+        guard item.info.type == .login, let origin = Site(item.site,saved:true)?.origin else { return [] }
+        return (origins[origin] ?? []).map { items[$0] }.filter { $0.id != item.id }
+    }
     private let added, modified: [Int]
     public func stamped(_ list:[Item], now:Date = Date()) -> [Item] {
         var output = list
@@ -38,9 +45,12 @@ public struct Catalog {
     private static func fold(_ s: String) -> String {
         s.folding(options:[.caseInsensitive,.diacriticInsensitive,.widthInsensitive],locale:Locale.current)
     }
-    public init(_ list: [Item]) {
+    public init(_ list: [Item], now: Date = Date()) {
+        var sites = [String:[Int]]()
+        var due = Set<UUID>()
+        var upcoming: Date?
         items = list
-        audit = Audit(list)
+        audit = Audit(list,now:now)
         fileBytes = Attachment.size(list)
         var groups = Set(["个人","教学科研","工作","其他"])
         var labels = Set<String>()
@@ -57,9 +67,18 @@ public struct Catalog {
         fields.reserveCapacity(list.count)
         for (n,i) in list.enumerated() {
             lookup[i.id] = n
+            if i.isPinned { tally["pins",default:0] += 1 }
+            let account = AccountKey(i)
+            if i.info.type == .login {
+                if let date = i.info.reviewOn {
+                    if date <= now { due.insert(i.id) }
+                    else { upcoming = min(upcoming ?? date,date) }
+                }
+                if !i.site.isEmpty, let origin = account?.origin ?? Site(i.site,saved:true)?.origin { sites[origin,default:[]].append(n) }
+            }
             if let date = i.info.addedAt { additions.append((n,date)) }
             if let date = i.info.modifiedAt { edits.append((n,date)) }
-            if let key = AccountKey(i) {
+            if let key = account {
                 if let id = first[key] { matches[key,default:[id]].append(i.id) }
                 else { first[key] = i.id }
             }
@@ -74,6 +93,9 @@ public struct Catalog {
             }
             fields.append(Self.fold(i.searchable.joined(separator:"\u{1f}")).precomposedStringWithCanonicalMapping as NSString)
         }
+        origins = sites
+        reviewIDs = due
+        nextReview = upcoming
         added = latest(additions)
         modified = latest(edits)
         tally["added"] = added.count
@@ -86,16 +108,26 @@ public struct Catalog {
         text = fields
         counts = tally
         let sorted = list.indices.sorted { a,b in
+            if list[a].isPinned != list[b].isPinned { return list[a].isPinned }
             let cmp = list[a].name.localizedStandardCompare(list[b].name)
             return cmp == .orderedSame ? a < b : cmp == .orderedAscending
         }
         alphabetical = sorted
         favoritesOnly = sorted.filter { list[$0].star }
-        pinned = favoritesOnly.isEmpty ? sorted : favoritesOnly + sorted.filter { !list[$0].star }
+        if favoritesOnly.isEmpty { pinned = sorted }
+        else {
+            var priority = sorted.filter { list[$0].isPinned }
+            priority.reserveCapacity(sorted.count)
+            for n in favoritesOnly where !list[n].isPinned { priority.append(n) }
+            for n in sorted where !list[n].isPinned && !list[n].star { priority.append(n) }
+            pinned = priority
+        }
     }
     public func item(_ id: UUID) -> Item? { byID[id].map { items[$0] } }
     public func accepts(_ item: Item, filter: String?) -> Bool {
         switch filter {
+        case "pins": return item.isPinned
+        case "due": return reviewIDs.contains(item.id)
         case "added": return byID[item.id].map { added.contains($0) } ?? false
         case "modified": return byID[item.id].map { modified.contains($0) } ?? false
         case "duplicates": return duplicates.contains(item.id)

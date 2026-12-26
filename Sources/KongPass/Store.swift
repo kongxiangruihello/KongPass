@@ -5,6 +5,22 @@ import VaultCore
 
 @MainActor final class Store: ObservableObject {
     @Published private(set) var recent = RecentAccounts()
+    @Published private(set) var folders: [SmartFolder] = []
+    private func folderKey(_ b:Box) -> String { "smart." + slot.id + "." + b.salt.base64EncodedString() }
+    func saveFolders(_ list:[SmartFolder]) -> Bool {
+        tick()
+        guard let box, !busy, !syncing, !updating, let bytes = try? box.sealFolders(list) else { return false }
+        UserDefaults.standard.set(bytes,forKey:folderKey(box))
+        folders = list
+        return true
+    }
+    func togglePin(_ id:UUID) {
+        tick()
+        guard box != nil, !busy, !syncing, !updating, let index = items.firstIndex(where:{ $0.id == id }) else { return }
+        var next = items
+        next[index].info.pinned = items[index].isPinned ? nil : true
+        _ = save(next)
+    }
     func visit(_ id: UUID) {
         tick()
         if box != nil, catalog.item(id)?.info.type == .login, recent.ids.first != id { recent.visit(id) }
@@ -65,7 +81,10 @@ import VaultCore
                 try PasswordChange(snapshot:snapshot,current:current,next:next)
             }.value
             guard token == generation, self.snapshot == snapshot, !syncing, !updating else { return false }
+            let updatedRules = try plan.newBox.sealFolders(folders)
             try plan.commit(to:file)
+            UserDefaults.standard.set(updatedRules,forKey:folderKey(plan.newBox))
+            UserDefaults.standard.removeObject(forKey:folderKey(box))
             let oldTouch = Finger.file(box.salt,in:base)
             if Finger.enabled(box.salt,in:base) { try? FileManager.default.removeItem(at:oldTouch) }
             UserDefaults.standard.removeObject(forKey:syncKey(box))
@@ -89,6 +108,7 @@ import VaultCore
             else { message("浏览器请求已过期，请重新点击扩展。") }
         }
         if box != nil && Privacy.expired(last:last,now:ProcessInfo.processInfo.systemUptime,minutes:idleMinutes) { lock() }
+        if box != nil, let next = catalog.nextReview, next <= Date() { catalog = Catalog(items) }
     }
     private var drag: (token:String, id:UUID, deadline:TimeInterval)?
     func beginDrag(_ id:UUID) -> NSItemProvider {
@@ -125,6 +145,7 @@ import VaultCore
         browserTask = nil
         generatorOpen = false
         requested = nil
+        folders = []
         catalog = Catalog([])
         biometric = false
         touchStatus = ""
@@ -221,6 +242,10 @@ import VaultCore
                 biometric = Finger.enabled(b.salt,in:base)
                 restore = nil
                 last = ProcessInfo.processInfo.systemUptime
+                if let data = UserDefaults.standard.data(forKey:folderKey(b)) {
+                    do { folders = try b.openFolders(data) }
+                    catch { folders = []; message("本机智能分类无法读取，保险箱项目未受影响。") }
+                } else { folders = [] }
                 box = b
                 if source != nil { message("已恢复 \(records.items.count) 条记录") }
             } catch {

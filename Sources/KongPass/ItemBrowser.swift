@@ -20,6 +20,7 @@ struct ItemBrowser: View {
     }
     @ViewBuilder private func actions(_ item: Item) -> some View {
         Button("查看详情",systemImage:"sidebar.right") { selection = item.id }
+        Button(item.isPinned ? "取消置顶" : "置顶",systemImage:item.isPinned ? "pin.slash" : "pin") { s.togglePin(item.id) }
         Button("编辑…",systemImage:"pencil") { edit(item) }
         Button(item.star ? "取消收藏" : "收藏",systemImage:item.star ? "star.slash" : "star") { favorite(item) }
         if !item.login.isEmpty || !item.password.isEmpty {
@@ -31,6 +32,8 @@ struct ItemBrowser: View {
         Button("移入回收站…",role:.destructive) { remove(item) }
     }
     @ViewBuilder private func flags(_ item: Item) -> some View {
+        if item.isPinned { Image(systemName:"pin.fill").foregroundStyle(.teal).help("已置顶") }
+        if s.catalog.reviewIDs.contains(item.id) { Image(systemName:"bell.fill").foregroundStyle(.orange).help("密码复核已到期") }
         if s.catalog.duplicates.contains(item.id) { Image(systemName:"square.on.square").foregroundStyle(.indigo).help("疑似重复账户") }
         if s.audit.flagged.contains(item.id) { Image(systemName:"exclamationmark.triangle").foregroundStyle(.orange).help("请查看安全提示") }
         if item.star { Image(systemName:"star.fill").foregroundStyle(.orange).help("收藏") }

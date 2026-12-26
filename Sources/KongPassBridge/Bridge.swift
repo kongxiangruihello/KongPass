@@ -100,8 +100,7 @@ func readSite() throws -> (Site,String) {
     }
     input.stringValue = ""
     guard start.duration(to:.now) < .seconds(60) else { throw Failure.invalid }
-    let matches = try key.open(bytes).filter { site.accepts($0) && !$0.password.isEmpty }
-        .sorted { $0.star != $1.star ? $0.star : $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    let matches = try site.fillChoices(key.open(bytes))
     guard start.duration(to:.now) < .seconds(60) else { throw Failure.invalid }
     let prompt = NSAlert()
     prompt.messageText = slot.name + " · " + site.origin
@@ -114,10 +113,11 @@ func readSite() throws -> (Site,String) {
     let offset = matches.count > 1 ? 1 : 0
     if offset == 1 { choose.addItem(withTitle:"请选择要填写的账户") }
     for (index,i) in matches.enumerated() {
-        choose.addItem(withTitle:"\(index+1). \(i.name)  ·  \(i.login)")
+        let mark = i.isPinned ? "📌 " : i.star ? "★ " : ""
+        choose.addItem(withTitle:"\(index+1). \(mark)\(i.login)  ·  \(i.name)  [\(i.category)]")
     }
     choose.selectItem(at:0)
-    prompt.informativeText = "匹配到 \(matches.count) 个账户，收藏优先。仅将所选用户名和密码交给该页面，不会自动提交。"
+    prompt.informativeText = "匹配到 \(matches.count) 个账户，置顶、收藏优先。仅将所选用户名和密码交给该页面，不会自动提交。"
     prompt.accessoryView = choose
     prompt.window.initialFirstResponder = choose
     prompt.addButton(withTitle:"填写")

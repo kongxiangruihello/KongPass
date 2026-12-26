@@ -50,12 +50,14 @@ public struct VaultSlot: Identifiable, Hashable {
 
 public struct PasswordChange {
     private let original: Data
+    public let newBox: Box
     private let replacement: Data
     public init(snapshot: Data, current: String, next: String) throws {
         guard next.count >= 12, next != current else { throw Failure.invalid }
         let old = try Box.derive(current,salt:Box.getSalt(snapshot))
         let items = try old.open(snapshot)
         let fresh = try Box.derive(next)
+        newBox = fresh
         let data = try fresh.seal(items)
         guard try fresh.open(data) == items else { throw Failure.invalid }
         original = snapshot

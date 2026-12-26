@@ -67,6 +67,8 @@ struct Detail: View {
                         Text(kind.title + "  ·  " + item.category).foregroundStyle(.secondary)
                     }
                     Spacer()
+                    Button(item.isPinned ? "取消置顶" : "置顶",systemImage:item.isPinned ? "pin.fill" : "pin") { s.togglePin(item.id) }
+                        .labelStyle(.iconOnly).help(item.isPinned ? "取消置顶" : "置顶")
                     Button(item.star ? "取消收藏" : "收藏",systemImage:item.star ? "star.fill" : "star",action:favorite)
                         .labelStyle(.iconOnly).foregroundStyle(.orange)
                     Button("编辑",action:edit).keyboardShortcut("e")
@@ -90,6 +92,7 @@ struct Detail: View {
                     Text((item.info.modifiedAt == nil ? "添加于 " : "修改于 ") + date.formatted(date:.abbreviated,time:.shortened))
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                if kind == .login { AccountStatus(s:s,item:item,edit:edit) }
                 if s.catalog.duplicates.contains(item.id) { MergePanel(s:s,item:item) }
                 Issues(s:s,item:item,edit:edit)
                 if !item.info.tags.isEmpty {
@@ -196,6 +199,15 @@ struct Editor: View {
                     }
                 }
                 if kind == .login {
+                    Section("密码复核提醒") {
+                        Toggle("到期时在孔钥内提醒",isOn:Binding(get:{ item.info.reviewOn != nil },set:{ enabled in
+                            item.info.reviewOn = enabled ? Calendar.current.date(byAdding:.day,value:30,to:Calendar.current.startOfDay(for:Date())) : nil
+                        }))
+                        if item.info.reviewOn != nil {
+                            DatePicker("复核日期",selection:Binding(get:{ item.info.reviewOn ?? Date() },set:{ item.info.reviewOn = Calendar.current.startOfDay(for:$0) }),displayedComponents:.date)
+                            Text("一次性提醒。修改密码后可在此关闭或重新设定。").font(.caption)
+                        }
+                    }
                     Section("动态验证码 · TOTP") {
                         SecureField("Base32 密钥或 otpauth 链接",text:Binding(get:{ item.info.seed ?? "" },set:{ item.info.seed = $0.isEmpty ? nil : $0 }))
                         if item.info.seed != nil {

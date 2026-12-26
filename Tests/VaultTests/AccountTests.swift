@@ -47,4 +47,58 @@ final class AccountTests: XCTestCase {
         XCTAssertEqual(c.results("user",limit:3),Array(items.prefix(3)))
         XCTAssertEqual(c.results("",limit:0),[])
     }
+    func testPinnedAndSiteChoices() throws {
+        var pin = account("https://EXAMPLE.org:443/path","Z")
+        pin.info.pinned = true; pin.name = "Z"
+        var star = account("example.org","A")
+        star.star = true
+        let other = account("example.org:8443","Z")
+        let sub = account("sub.example.org","Z")
+        var empty = account()
+        empty.password = ""
+        let records = [other,sub,star,pin]
+        let c = Catalog(records)
+        XCTAssertEqual(c.results("",favorites:true).first,pin)
+        XCTAssertEqual(c.results("",filter:"pins"),[pin])
+        XCTAssertEqual(c.results("is:pin user:Z"),[pin])
+        XCTAssertEqual(c.alternatives(pin),[star])
+        let site = try XCTUnwrap(Site("https://example.org"))
+        XCTAssertEqual(site.fillChoices(records + [empty]),[pin,star])
+        XCTAssertEqual(AccountOrder.descending.sorted(records,favorites:true).first,pin)
+        XCTAssertEqual(c.results("",favorites:true).count,4)
+    }
+    func testNearMatchesAreNotMergeable() {
+        let a = account()
+        let b = account("example.org"," user ")
+        XCTAssertTrue(AccountKey.similar(a,b))
+        XCTAssertFalse(AccountKey.similar(a,account("example.org:444","user")))
+        XCTAssertThrowsError(try AccountKey.merge(keeping:a,removing:b))
+    }
+    func testReviewBoundaryAndMerge() throws {
+        let time = Date(timeIntervalSince1970:10000)
+        var a = account(), b = account()
+        a.info.reviewOn = time.addingTimeInterval(1)
+        b.info.reviewOn = time; b.info.pinned = true
+        let c = Catalog([a,b],now:time)
+        XCTAssertEqual(c.results("",filter:"due"),[b])
+        XCTAssertEqual(c.nextReview,a.info.reviewOn)
+        let merged = try AccountKey.merge(keeping:a,removing:b)
+        XCTAssertTrue(merged.isPinned)
+        XCTAssertEqual(merged.info.reviewOn,time)
+        XCTAssertNil(Catalog([a,b],now:time.addingTimeInterval(1)).nextReview)
+    }
+    func testLocalRules() throws {
+        let box = try Box.derive("synthetic-key")
+        let rule = SmartFolder(name:"教学",query:"category:工作 is:pin")
+        let sealed = try box.sealFolders([rule])
+        XCTAssertEqual(try box.openFolders(sealed),[rule])
+        XCTAssertThrowsError(try box.sealFolders([rule,rule]))
+        XCTAssertThrowsError(try box.sealFolders([SmartFolder()]))
+        var item = account()
+        item.category = "工作"
+        XCTAssertTrue(Catalog([item]).results(rule.query).isEmpty)
+        item.info.pinned = true
+        XCTAssertEqual(Catalog([item]).results(rule.query),[item])
+        XCTAssertEqual(try box.open(box.seal([item])),[item])
+    }
 }

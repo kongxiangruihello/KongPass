@@ -81,6 +81,7 @@ struct MergePanel: View {
                 HStack {
                     VStack(alignment:.leading) {
                         Text(verbatim:peer.name).bold()
+                        Text(verbatim:peer.category + " · " + String(peer.info.files?.count ?? 0) + " 个附件").foregroundStyle(.secondary)
                         Text(verbatim:peer.site).lineLimit(1).truncationMode(.middle)
                         Text(differentSites ? "关联网站不同，请先核对" : conflict ? "验证码密钥不同，请先核对" : (peer.password.utf8.elementsEqual(item.password.utf8) ? "密码相同" : "密码不同")).foregroundStyle(.orange)
                     }.font(.callout)
@@ -94,7 +95,7 @@ struct MergePanel: View {
             Button("确认合并",role:.destructive) { if s.combine(item,peer) { s.requested = item.id } }
             Button("取消",role:.cancel) {}
         } message: { peer in
-            Text("保留「\(item.name)」的名称、网址、分类和密码。合并标签、备注、字段和附件。另一项「\(peer.name)」移入回收站，不同密码加入历史，最多保留 10 条。下次同步会显示这些改动。")
+            Text("保留「\(item.name)」的名称、网址、分类和密码。合并标签、备注、字段和附件，保留置顶和较早的复核日期。另一项「\(peer.name)」移入回收站，不同密码加入历史，最多保留 10 条。下次同步会显示这些改动。")
         }
     }
 }

@@ -29,6 +29,16 @@ struct Overview: View {
                     Button("生成密码",systemImage:"key",action:generate)
                     Button("导入 CSV…",action:migrate)
                 }.controlSize(.regular)
+                if !catalog.reviewIDs.isEmpty {
+                    Button { filter("due") } label: {
+                        HStack {
+                            Label("密码复核提醒",systemImage:"bell.fill")
+                            Spacer()
+                            Text("\(catalog.reviewIDs.count) 项已到期")
+                            Image(systemName:"chevron.right")
+                        }.padding(12).background(.orange.opacity(0.10),in:RoundedRectangle(cornerRadius:12))
+                    }.buttonStyle(.plain)
+                }
                 if !catalog.duplicates.isEmpty {
                     Button { filter("duplicates") } label: {
                         HStack {
@@ -80,7 +90,7 @@ struct SearchHeader: View {
                             Text("高级搜索 · 可用空格组合").bold()
                             Text("name:名称   user:用户名   site:网站")
                             Text("tag:标签   category:分类")
-                            Text("is:star 收藏   has:file 附件   has:otp 验证码")
+                            Text("is:pin 置顶   is:star 收藏   has:file 附件   has:otp 验证码")
                             Button("试用组合筛选") { text = "is:star has:file"; hints = false }
                         }.padding(16)
                     }

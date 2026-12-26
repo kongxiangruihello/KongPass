@@ -128,7 +128,7 @@ struct Gate: View {
                 if p.runModal() == .OK, s.generation == token { s.browserTask = nil; s.restore = p.url }
             }.buttonStyle(.link)
             if s.busy { ProgressView().controlSize(.small) }
-            Text("1.5.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("1.6.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:310).padding(30)
                 .background(.regularMaterial,in:RoundedRectangle(cornerRadius:24))
                 .shadow(color:.black.opacity(0.06),radius:18,y:9)
@@ -159,6 +159,7 @@ struct LibraryView: View {
     @State private var importing = false
     @State private var passwordSheet = false
     @State private var moving = false
+    @State private var smart: SmartFolder?
     @State private var sourceCategory = ""
     @State private var pickingBackup = false
     @State private var batch = false
@@ -190,7 +191,9 @@ struct LibraryView: View {
     }
     var body: some View {
         let timeline = filter == "added" || filter == "modified"
-        let matches = s.catalog.results(query,filter:filter,favorites:favoritesFirst,recent:s.recent.ids)
+        let rule = s.folders.first { $0.key == filter }
+        let term = (rule.map { $0.query + " " } ?? "") + query
+        let matches = s.catalog.results(term,filter:rule == nil ? filter : "*",favorites:favoritesFirst,recent:s.recent.ids)
         let rows = timeline ? matches : order.sorted(matches,favorites:favoritesFirst)
         NavigationSplitView {
             List(selection: $filter) {
@@ -201,12 +204,15 @@ struct LibraryView: View {
                 } header: { Text("本机保险箱") }
                 Section("浏览") {
                     Label("全部项目",systemImage:"square.grid.2x2").badge(s.items.count).tag("*")
+                    Label("置顶",systemImage:"pin.fill").badge(s.catalog.counts["pins",default:0]).tag("pins")
+                    Label("密码复核",systemImage:"bell").badge(s.catalog.reviewIDs.count).tag("due")
                     Label("最近使用",systemImage:"clock").tag("recent")
                     Label("最近添加",systemImage:"calendar.badge.plus").badge(s.catalog.counts["added",default:0]).tag("added")
                     Label("最近修改",systemImage:"pencil.circle").badge(s.catalog.counts["modified",default:0]).tag("modified")
                     Label("重复账户",systemImage:"square.on.square").badge(s.catalog.duplicates.count).tag("duplicates")
                     Label("收藏",systemImage:"star").badge(s.catalog.counts["+",default:0]).tag("+")
                 }
+                SmartSection(s:s,filter:$filter,smart:$smart)
                 Section("分类") {
                     ForEach(categories,id: \.self) { name in
                         FolderRow(s:s,name:name) { sourceCategory = name; moving = true }.tag("c:" + name)
@@ -287,6 +293,9 @@ struct LibraryView: View {
             }
         }
         .onChange(of:selected) { _,id in if let id { s.visit(id) } }
+        .sheet(item:$smart) { folder in
+            SmartEditor(s:s,rule:folder) { key in filter = key; query = ""; selected = nil }
+        }
         .sheet(item:$s.browserTask,onDismiss:{
             if let webDraft { draft = webDraft; self.webDraft = nil }
         }) { request in

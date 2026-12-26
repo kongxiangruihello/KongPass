@@ -77,6 +77,7 @@ public enum AccountOrder: String, CaseIterable {
             }
         }
         return items.sorted { a,b in
+            if a.isPinned != b.isPinned { return a.isPinned }
             if favorites && a.star != b.star { return a.star }
             let order = value(a).localizedStandardCompare(value(b))
             if order == .orderedSame { return a.name.localizedStandardCompare(b.name) == .orderedAscending }
@@ -101,7 +102,7 @@ public struct SearchTerm {
         case "tag": return i.info.tags.contains(where:matches)
         case "name": return matches(i.name)
         case "category": return matches(i.category)
-        case "is": return value == "star" && i.star
+        case "is": return value == "pin" ? i.isPinned : value == "star" && i.star
         case "has": return value == "file" ? !(i.info.files ?? []).isEmpty : value == "otp" && !(i.info.seed ?? "").isEmpty
         default: return false
         }

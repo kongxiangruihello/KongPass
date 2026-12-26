@@ -4,10 +4,16 @@ public struct AccountKey: Hashable {
     public let origin: String
     private let username: Data
     public init?(_ item: Item) {
-        guard item.info.type == .login, !item.login.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
+        guard item.info.type == .login, !item.site.isEmpty, !item.login.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
               let site = Site(item.site,saved:true) else { return nil }
         origin = site.origin
         username = Data(item.login.utf8)
+    }
+    public static func similar(_ a:Item,_ b:Item) -> Bool {
+        guard a.id != b.id, let left = AccountKey(a), let right = AccountKey(b),
+              left.origin == right.origin, left != right else { return false }
+        return a.login.trimmingCharacters(in:.whitespacesAndNewlines).lowercased() ==
+            b.login.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
     }
     public static func merge(keeping a: Item, removing b: Item) throws -> Item {
         guard a.id != b.id, let key = AccountKey(a), key == AccountKey(b) else { throw Failure.invalid }
@@ -18,6 +24,8 @@ public struct AccountKey: Hashable {
         let left = a.info.seed ?? "", right = b.info.seed ?? ""
         guard left.isEmpty || right.isEmpty || left.utf8.elementsEqual(right.utf8) else { throw Failure.changed }
         if left.isEmpty { result.info.seed = b.info.seed }
+        if b.info.pinned == true { result.info.pinned = true }
+        result.info.reviewOn = [a.info.reviewOn,b.info.reviewOn].compactMap { $0 }.min()
         result.star = a.star || b.star
         for tag in b.info.tags where !result.info.tags.contains(tag) { result.info.tags.append(tag) }
         if !b.note.isEmpty && !a.note.utf8.elementsEqual(b.note.utf8) {

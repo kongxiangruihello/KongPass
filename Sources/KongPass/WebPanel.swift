@@ -42,6 +42,7 @@ struct WebPanel: View {
                             Text(verbatim:i.login).foregroundStyle(.secondary)
                         }.lineLimit(1)
                         Spacer()
+                        if i.isPinned { Image(systemName:"pin.fill").foregroundStyle(.teal) }
                         if i.star { Image(systemName:"star.fill").foregroundStyle(.orange) }
                     }.tag(i.id)
                 }.frame(height:160).overlay {
