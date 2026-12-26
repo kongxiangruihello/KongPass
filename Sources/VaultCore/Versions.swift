@@ -174,7 +174,7 @@ public struct PendingSave: Codable {
         guard !pending(root) else { throw Failure.changed }
         guard entry.area == .history, let id = UUID(uuidString:entry.id.deletingPathExtension().lastPathComponent) else { throw Failure.invalid }
         let marker = PendingSave(salt:try Box.getSalt(snapshot),id:id,digest:Data(SHA256.hash(data:snapshot)),expectedDigest:expected.map { Data(SHA256.hash(data:$0)) })
-        try JSONEncoder().encode(marker).write(to:path(root),options:.atomic)
+        try Disk.checkedCopy(JSONEncoder().encode(marker),to:path(root))
     }
     public static func pending(_ root:URL) -> Bool { FileManager.default.fileExists(atPath:path(root).path) }
     public static func checkpoint(_ root:URL) throws -> URL {

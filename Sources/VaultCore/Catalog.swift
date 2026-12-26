@@ -70,6 +70,7 @@ public struct Catalog {
         var fields = [NSString]()
         var spellings = [String]()
         var attachments = [FileToken]()
+        let priorFiles = Dictionary(grouping:previous?.fileIndex ?? [],by:{ $0.owner })
         var transliterations = [String:String]()
         spellings.reserveCapacity(list.count)
         var first = [AccountKey:UUID]()
@@ -90,11 +91,17 @@ public struct Catalog {
         fields.reserveCapacity(list.count)
         for (n,i) in list.enumerated() {
             lookup[i.id] = n
-            for (offset,file) in (i.info.files ?? []).enumerated() {
-                if i.info.type == .login && file.name == "KongPass-Site.png" { continue }
-                attachments.append(FileToken(owner:i.id,offset:offset,name:file.name,
-                    folded:Self.fold(file.name).precomposedStringWithCanonicalMapping,
-                    spellings:NameSearch.keys(file.name,cache:&transliterations)))
+            let files = i.info.files ?? []
+            if let prior = priorFiles[i.id], previous?.item(i.id)?.info.type == i.info.type, files.count == prior.count,
+               zip(files,prior).allSatisfy({ $0.0.name.utf8.elementsEqual($0.1.name.utf8) }) {
+                attachments.append(contentsOf:prior)
+            } else {
+                for (offset,file) in files.enumerated() {
+                    if i.info.type == .login && file.name == "KongPass-Site.png" { continue }
+                    attachments.append(FileToken(owner:i.id,offset:offset,name:file.name,
+                        folded:Self.fold(file.name).precomposedStringWithCanonicalMapping,
+                        spellings:NameSearch.keys(file.name,cache:&transliterations)))
+                }
             }
             if let previous, let prior = previous.byID[i.id], previous.items[prior].name == i.name {
                 spellings.append(previous.phonetics[prior])

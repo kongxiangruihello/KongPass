@@ -130,6 +130,13 @@ for(const label of ['请输入手机号','用户名/邮箱','教工号','帐号'
   fields.pop();
 }
 user.placeholder='';
+user.labels=[{textContent:'统一认证账号：'}];
+captcha.placeholder='';
+captcha.labels=[{textContent:'图形码'}];
+fields.push(captcha);
+assert.equal(scan(),'fill');
+fields.pop();
+user.labels=[];
 pass.placeholder='请设置新密码';
 assert.equal(scan(),'register');
 const oldField=new Input('password',250);
@@ -163,6 +170,15 @@ assert.equal(scan(),'occupied');
 user.v='';
 user.autocomplete='email';
 assert.equal(scan(),'form');
+user.labels=[{textContent:'校园卡号 *'}];
+const unrelated=new Input('text',340);
+unrelated.form={};
+fields.push(unrelated);
+assert.equal(scan(),'username');
+unrelated.form=form;
+assert.equal(scan(),'form');
+fields.pop();
+user.labels=[];
 user.autocomplete='username';
 assert.equal(first(null),'ready');
 fields.push(pass);
@@ -188,7 +204,7 @@ console.log('Popup form classification OK');
 async function checkPopup() {
   const html=fs.readFileSync('Browser/popup.html','utf8');
   assert(html.indexOf('src="form.js"')>=0 && html.indexOf('src="form.js"')<html.indexOf('src="popup.js"'));
-  assert.equal(manifest.version,'3.6.0');
+  assert.equal(manifest.version,'4.0.0');
   for (const mode of ['username','password','fill','otp','register','update','form','occupied','page']) {
     const nodes={};
     for (const [,id] of html.matchAll(/id="(\w+)"/g)) nodes[id]={id,classList:{add(){}}};

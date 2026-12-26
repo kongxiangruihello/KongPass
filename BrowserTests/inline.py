@@ -48,6 +48,14 @@ with tempfile.TemporaryDirectory() as work,sync_playwright() as p:
     page.wait_for_timeout(700)
     data=w.evaluate('chrome.storage.session.get(null)')
     assert len(data)==1 and set(next(iter(data.values())))=={'origin','until','update'}
+    page.evaluate('''()=>{document.body.innerHTML=`<form><label for="campus">统一认证账号：</label><input id="campus"><input aria-labelledby="cap"><span id="cap">图形码</span></form><form><input type="text"></form>`}''')
+    page.locator('#campus').click()
+    expect(host).to_be_visible()
+    page.keyboard.press('Escape')
+    page.locator('[aria-labelledby=cap]').click()
+    expect(host).to_have_count(0)
+    assert len(w.evaluate('calls'))==1
+    print('SSO labels, first step and captcha exclusion OK')
     page.goto('https://other.example.org/login')
     user.click()
     expect(host).to_have_count(0)

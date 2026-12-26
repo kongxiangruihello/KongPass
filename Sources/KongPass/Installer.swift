@@ -41,6 +41,17 @@ enum Installer {
         let name = "KongPass-previous-" + UUID().uuidString + ".bak"
         _ = try fm.replaceItemAt(target,withItemAt:app,backupItemName:name,
             options:[.withoutDeletingBackupItem,.usingNewMetadataOnly])
-        return parent.appendingPathComponent(name)
+        let backup = parent.appendingPathComponent(name)
+        do {
+            try run("/usr/bin/codesign",["--verify","--deep","--strict",target.path])
+            let info = try Data(contentsOf:target.appendingPathComponent("Contents/Info.plist"))
+            let values = try PropertyListSerialization.propertyList(from:info,format:nil) as? [String:Any]
+            guard values?["CFBundleShortVersionString"] as? String == version,
+                  values?["CFBundleIdentifier"] as? String == "com.kongoffice.KongPass" else { throw Failure.invalid }
+        } catch {
+            _ = try fm.replaceItemAt(target,withItemAt:backup)
+            throw error
+        }
+        return backup
     }
 }

@@ -9,11 +9,16 @@ public enum Health {
         guard decoded.elementsEqual(items,by:{ Merge.equal($0,$1) }), Attachment.size(decoded) <= Attachment.combinedLimit else { throw Failure.invalid }
         return try validateAttachments(decoded)
     }
-    static func validateAttachments(_ decoded:[Item]) throws -> Int {
+    public static func verifiedItems(_ bytes:Data,box:Box) throws -> [Item] {
+        let records = try box.open(bytes)
+        _ = try validateAttachments(records)
+        return records
+    }
+    @discardableResult public static func validateAttachments(_ decoded:[Item]) throws -> Int {
         guard Attachment.size(decoded) <= Attachment.combinedLimit else { throw Failure.invalid }
         var count = 0
         for item in decoded {
-            let files = item.info.files ?? []
+            guard let files = item.info.files, !files.isEmpty else { continue }
             guard Set(files.map(\.id)).count == files.count else { throw Failure.invalid }
             for file in files {
                 _ = try Attachment(name:file.name,bytes:file.bytes)
@@ -27,6 +32,7 @@ public enum Health {
     public static func beforeUpdate(root:URL = VaultSlot.root) throws -> Int {
         var count = 0
         for slot in VaultSlot.list(in:root) where slot.exists {
+            guard !PendingSave.pending(slot.folder) else { throw Failure.changed }
             let data = try Disk.read(slot.file)
             let suffix = SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined()
             let target = slot.folder.appendingPathComponent("Before-update-" + suffix + ".kongpass")

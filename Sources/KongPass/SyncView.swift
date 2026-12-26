@@ -101,7 +101,7 @@ struct SyncView: View {
     var body: some View {
         VStack(alignment:.leading,spacing:15) {
             HStack {
-                Image(systemName:"arrow.triangle.2.circlepath.circle.fill").font(.largeTitle).foregroundStyle(.teal)
+                Image(systemName:"arrow.triangle.2.circlepath.circle.fill").font(.largeTitle).foregroundStyle(Ink.jade)
                 VStack(alignment:.leading) {
                     Text("两台 Mac · 文件夹同步").font(Ink.heading)
                     if let previous, previous.enabled {
@@ -162,7 +162,7 @@ struct SyncView: View {
                     Text("1. 第一台 Mac 选择空文件夹，预览后确认。")
                     Text("2. 第二台 Mac 首次使用时，先从该文件夹中的 .kongpass 文件恢复，再选择同一文件夹。恢复将替换本机库，请先备份。")
                     Text("3. 每次等云盘传输完成再预览。两台 Mac 轮流同步，直至没有差异。")
-                }.padding().background(Color.secondary.opacity(0.07),in:RoundedRectangle(cornerRadius:12))
+                }.padding().paperPanel(12)
             }
             if !notice.isEmpty { Text(notice).foregroundStyle(success ? Color.teal : Color.primary) }
             Text("仅同步同一保险箱的加密内容。不同步指纹、应用设置或主密码。每次写入前在本机保留加密备份。")
@@ -181,7 +181,7 @@ struct SyncView: View {
                 }
             }
         }
-        .padding(18).frame(width:710).frame(maxHeight:660).background(Ink.page)
+        .padding(18).frame(width:710).frame(maxHeight:660).background(Ink.page).tint(Ink.jade)
         .interactiveDismissDisabled(working)
         .onAppear { if let previous, previous.enabled { folder = previous.folder } }
         .alert("写入加密同步文件？",isPresented:$confirming) {

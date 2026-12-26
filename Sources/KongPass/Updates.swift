@@ -3,7 +3,7 @@ import SwiftUI
 import VaultCore
 
 @MainActor final class Updates: ObservableObject {
-    static let current = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "3.9.0"
+    static let current = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "4.0.0"
     @Published private(set) var history = UserDefaults.standard.stringArray(forKey:"installHistory") ?? []
     private func record(_ text:String) {
         history = Array(([Date().formatted() + " · " + text] + history).prefix(6))
@@ -110,7 +110,7 @@ import VaultCore
                 status = "正在核对升级前的加密副本…"
                 do { _ = try await Task.detached { try Health.beforeUpdate() }.value }
                 catch {
-                    status = "升级前备份失败，已取消更新。请检查磁盘空间与保险箱目录。"
+                    status = "升级前核对未完成，已取消更新。请先解锁核对上次保存，并检查磁盘空间与目录权限。"
                     record(status)
                     _ = alert("KongPass 更新",status)
                     return
@@ -143,8 +143,10 @@ import VaultCore
                 let config = NSWorkspace.OpenConfiguration()
                 config.createsNewApplicationInstance = true
                 do {
-                    _ = try await NSWorkspace.shared.openApplication(at:target, configuration:config)
-                    record(Self.current + " → " + next.version + " 已请求启动")
+                    let launched = try await NSWorkspace.shared.openApplication(at:target, configuration:config)
+                    try? await Task.sleep(nanoseconds:2_000_000_000)
+                    guard !launched.isTerminated else { throw Failure.invalid }
+                    record(Self.current + " → " + next.version + " 已启动，保留旧版副本")
                     NSApp.terminate(nil)
                 } catch {
                     _ = try FileManager.default.replaceItemAt(target, withItemAt:backup)

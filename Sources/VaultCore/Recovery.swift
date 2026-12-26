@@ -66,7 +66,7 @@ public struct Recovery {
         let data = try Disk.read(validate(entry))
         let actual = Data(SHA256.hash(data:data))
         guard digest == nil || digest == actual else { throw Failure.changed }
-        let records = try box.open(data)
+        let records = try Health.verifiedItems(data,box:box)
         guard entry.area != .trash || records.count == 1 else { throw Failure.invalid }
         return (records,actual)
     }

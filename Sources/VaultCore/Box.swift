@@ -87,6 +87,8 @@ public struct Box {
 }
 
 public enum Disk {
+    // Serialize compare-and-write within this process, including detached sync jobs.
+    private static let commitLock = NSLock()
     public static func read(_ url: URL) throws -> Data {
         let data = try Attachment.boundedRead(url,limit:Box.limit)
         _ = try Box.getSalt(data)
@@ -97,6 +99,8 @@ public enum Disk {
         guard try Attachment.boundedRead(url,limit:data.count) == data else { throw Failure.invalid }
     }
     public static func commit(_ data: Data, to url: URL, replacing previous: Data?) throws {
+        commitLock.lock()
+        defer { commitLock.unlock() }
         _ = try Box.getSalt(data)
         if let previous {
             guard try read(url) == previous else { throw Failure.changed }
@@ -108,5 +112,6 @@ public enum Disk {
         } else {
             try data.write(to: url, options: .withoutOverwriting)
         }
+        guard try read(url) == data else { throw Failure.changed }
     }
 }

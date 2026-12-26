@@ -50,7 +50,7 @@ struct HealthView: View {
     }
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
-            Label("保险箱健康",systemImage:"heart.text.square.fill").font(.title.bold()).foregroundStyle(Ink.jade)
+            DeskTitle(title:"保险箱健康",symbol:"heart.text.square.fill")
             if checking { ProgressView("正在核对当前库与恢复点…") }
             else if revision != s.catalog.revision { Text("数据已变动，请重新检查。") }
             else {
@@ -69,6 +69,6 @@ struct HealthView: View {
                 Spacer()
                 Button("完成") { dismiss() }.keyboardShortcut(.defaultAction)
             }
-        }.padding(26).frame(width:560).task { await check() }
+        }.padding(22).frame(width:570).background(Ink.page).tint(Ink.jade).task { await check() }
     }
 }

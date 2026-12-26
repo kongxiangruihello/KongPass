@@ -135,7 +135,17 @@ import VaultCore
         let recent: [UUID]
     }
     private var latest: (SearchKey,BrowserResults)?
-    @Published private(set) var catalog = Catalog([]) { didSet { latest = nil; drag = nil; if clip?.account != nil { clear() } } }
+    private var quickCache:(query:String,scope:AccessScope,recent:[UUID],hits:[AccessHit])?
+    func clearAccessResults() { quickCache = nil }
+    func accessResults(_ query:String,scope:AccessScope) -> [AccessHit] {
+        guard box != nil else { return [] }
+        if let cache = quickCache, cache.query == query, cache.scope == scope,
+           cache.recent == accessRecent.ids { return cache.hits }
+        let hits = catalog.access(query,scope:scope,recent:accessRecent.ids)
+        quickCache = (query,scope,accessRecent.ids,hits)
+        return hits
+    }
+    @Published private(set) var catalog = Catalog([]) { didSet { latest = nil; quickCache = nil; drag = nil; if clip?.account != nil { clear() } } }
     func browserResults(_ query:String, filter:String?, favorites:Bool, order:AccountOrder) -> BrowserResults {
         let key = SearchKey(query:query,filter:filter,favorites:favorites,order:order,recent:filter == "recent" ? recent.ids : [])
         if let latest, latest.0 == key { return latest.1 }
@@ -360,7 +370,7 @@ import VaultCore
                     let summary = try await Task.detached { () throws -> (Data,Int,Int) in
                         let bytes = try Disk.read(source)
                         let key = try Box.derive(pass,salt:Box.getSalt(bytes))
-                        let list = try key.open(bytes)
+                        let list = try Health.verifiedItems(bytes,box:key)
                         return (Data(SHA256.hash(data:bytes)),list.count,Attachment.size(list))
                     }.value
                     guard token == operation else { return }
@@ -378,7 +388,9 @@ import VaultCore
                     let bytes = try Disk.read(source ?? local)
                     let salt = try Box.getSalt(bytes)
                     let b = try touch ? Finger.unlock(salt,in:local.deletingLastPathComponent()) : Box.derive(pass, salt: salt)
-                    return (b, Catalog(try b.open(bytes)), bytes)
+                    let items = try b.open(bytes)
+                    if source != nil { try Health.validateAttachments(items) }
+                    return (b,Catalog(items),bytes)
                 }.value
                 guard token == operation else { return }
                 let (b, records, bytes) = result
@@ -529,13 +541,13 @@ import VaultCore
                 return false
             }
             let list = restoring ? proposed : catalog.stamped(proposed)
+            try Health.validateAttachments(list)
             let data = try box.seal(list)
             let archive = Recovery(root:base,box:box)
             guard !PendingSave.pending(base), try Disk.read(file) == snapshot else { throw Failure.changed }
             let saved = try archive.checkpoint(snapshot)
             try PendingSave.begin(root:base,entry:saved,snapshot:snapshot,expected:data)
             try Disk.commit(data, to: file, replacing: snapshot)
-            guard try Disk.read(file) == data else { throw Failure.changed }
             PendingSave.finish(base)
             do { try archive.trim(keeping:saved) }
             catch { message("已保存，但旧版本清理未完成。") }
@@ -674,6 +686,7 @@ import VaultCore
     }
     func commitSync(_ plan: FolderSession, choices:[UUID:Decision],mode:String = "手动") async throws {
         guard let box, let snapshot, !syncing, !busy, !updating else { throw SyncIssue.changed }
+        guard plan.matchesSnapshot(snapshot), !PendingSave.pending(base) else { throw SyncIssue.changed }
         if mode != "手动" {
             guard plan.allowsQuick(protected:review.important,automatic:mode == "自动") else { throw SyncIssue.changed }
         }
@@ -689,6 +702,7 @@ import VaultCore
         do {
         let outcome = try await Task.detached {
             let archive = Recovery(root:root,box:box)
+            guard try Disk.read(local) == snapshot else { throw SyncIssue.changed }
             let saved = try archive.checkpoint(snapshot)
             let (bytes,items) = try plan.commit(box:box,local:local,choices:choices,journal:true)
             try? archive.trim(keeping:saved)
@@ -732,8 +746,12 @@ import VaultCore
         guard p.runModal() == .OK, token == generation, let url = p.url, let snapshot,
               url.resolvingSymlinksInPath() != file.resolvingSymlinksInPath() else { return }
         do {
+            guard box != nil, try Disk.read(file) == snapshot else { throw Failure.changed }
+            try Health.validateAttachments(items)
             try Disk.checkedCopy(snapshot,to:url)
             message("加密备份已写入并核对")
-        } catch { self.error = "请使用未占用的文件名，并检查磁盘空间及备份权限。" }
+        } catch Failure.changed {
+            self.error = "当前库与磁盘内容不一致，请锁定并重新解锁后再备份。"
+        } catch { self.error = "备份未完成，请检查保险箱健康、目标文件名和目录权限。" }
     }
 }

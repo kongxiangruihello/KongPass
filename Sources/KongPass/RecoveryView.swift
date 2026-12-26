@@ -120,7 +120,7 @@ struct RecoveryView: View {
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
             HStack {
-                Label("备份与恢复",systemImage:"clock.arrow.circlepath").font(.title2.bold())
+                DeskTitle(title:"备份与恢复",symbol:"clock.arrow.circlepath")
                 Spacer()
                 Button("自动备份设置…") { settings = true }
                 Picker("查看",selection:$area) {
@@ -156,7 +156,7 @@ struct RecoveryView: View {
                 }
                 Button(area == .trash ? "恢复选中项目" : "另存选中项") { apply() }.buttonStyle(.borderedProminent).disabled(target == nil)
             }
-        }.padding(24).frame(width:790,height:510)
+        }.padding(24).frame(width:790,height:510).background(Ink.page).tint(Ink.jade)
         .sheet(isPresented:$settings,onDismiss:{ reload() }) { BackupControls(s:s) }
         .onChange(of:query) { target = nil }
         .onChange(of:changedOnly) { target = nil }

@@ -134,6 +134,7 @@ public struct FolderSession {
     private let captured: [UUID:Data]
     private let state: URL
     private let source: Data
+    public func matchesSnapshot(_ bytes:Data) -> Bool { source == bytes }
     private static func path(_ folder:URL,_ id:UUID) -> URL {
         folder.appendingPathComponent("KongPass-" + id.uuidString + ".kongpass")
     }
@@ -171,6 +172,7 @@ public struct FolderSession {
         self.folder = folder
         self.source = source
         let directory = local.deletingLastPathComponent()
+        guard !PendingSave.pending(directory) else { throw SyncIssue.changed }
         let dest = folder.resolvingSymlinksInPath().standardizedFileURL.path + "/"
         guard !dest.hasPrefix(directory.resolvingSymlinksInPath().standardizedFileURL.path + "/") else { throw SyncIssue.unavailable }
         let table = try Self.files(folder)
@@ -210,12 +212,12 @@ public struct FolderSession {
         var remote = [Item](), baseline: [Item]?
         do {
             if let mine = table[device] { _ = try box.open(mine) }
-            if let peer, let file = table[peer] { remote = try box.open(file) }
+            if let peer, let file = table[peer] { remote = try Health.verifiedItems(file,box:box) }
             if let expectedPeer, !pending {
                 guard FileManager.default.fileExists(atPath:cache.path) else { throw SyncIssue.missing }
                 let base = try Disk.read(cache)
                 if let expectedPeerDigest, Data(SHA256.hash(data:base)) != expectedPeerDigest { throw SyncIssue.missing }
-                baseline = try box.open(base)
+                baseline = try Health.verifiedItems(base,box:box)
                 peerChanged = table[expectedPeer] != base
             } else {
                 peerChanged = peer != nil
@@ -226,6 +228,7 @@ public struct FolderSession {
     }
     public func commit(box:Box,local:URL,choices:[UUID:Decision],journal:Bool = false) throws -> (Data,[Item]) {
         let items = try merge.resolve(choices)
+        try Health.validateAttachments(items)
         // An acknowledgement must not produce another random ciphertext on the shared drive.
         let result:Data
         if let own = captured[device], own == source, merge.differences.isEmpty {
@@ -240,7 +243,7 @@ public struct FolderSession {
         var completed = false
         coordinator.coordinate(writingItemAt:folder,options:[],error:&error) { dest in
             do {
-                guard try Self.files(dest) == captured, try Disk.read(local) == source else { throw SyncIssue.changed }
+                guard !PendingSave.pending(directory), try Self.files(dest) == captured, try Disk.read(local) == source else { throw SyncIssue.changed }
                 try Disk.checkedCopy(source,to:backup)
                 let output = Self.path(dest,device)
                 do {
@@ -253,9 +256,11 @@ public struct FolderSession {
                         guard try Attachment.boundedRead(ticket,limit:4096) == bytes else { throw Failure.changed }
                     }
                     if captured[device] != result { try Disk.commit(result,to:output,replacing:captured[device]) }
-                    guard try Disk.read(output) == result else { throw SyncIssue.storage }
+                    var expected = captured
+                    expected[device] = result
+                    guard try Self.files(dest) == expected else { throw SyncIssue.storage }
                     if result != source { try Disk.commit(result,to:local,replacing:source) }
-                    guard try Disk.read(local) == result else { throw SyncIssue.storage }
+                    if result == source, try Disk.read(local) != result { throw SyncIssue.storage }
                     if let peer, let prior = captured[peer] {
                         try prior.write(to:state,options:.atomic)
                         guard try Disk.read(state) == prior else { throw SyncIssue.storage }

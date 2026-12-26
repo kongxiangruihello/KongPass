@@ -96,6 +96,13 @@ extension Catalog {
             keys.removeAll { $0 == first }
             keys.insert(first,at:0)
         }
-        return Array(keys.flatMap { groups[$0] ?? [] }.prefix(limit))
+        // Reserve a visible slot for the remaining groups, even with many account matches.
+        let sections = keys.compactMap { groups[$0] }.filter { !$0.isEmpty }
+        var rows = [AccessHit]()
+        for (index,section) in sections.enumerated() where rows.count < limit {
+            let slots = max(1,limit - rows.count - (sections.count - index - 1))
+            rows.append(contentsOf:section.prefix(slots))
+        }
+        return rows
     }
 }

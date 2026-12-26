@@ -104,7 +104,7 @@ struct AccessPanel:View {
         }
     }
     private var unlocked:some View {
-        let rows = s.catalog.access(query,scope:scope,recent:s.accessRecent.ids)
+        let rows = s.accessResults(query,scope:scope)
         let pos = rows.firstIndex { $0.id == selection } ?? 0
         let current = rows.isEmpty ? nil : rows[pos]
         return VStack(spacing:10) {
@@ -140,7 +140,7 @@ struct AccessPanel:View {
             }
         }.padding(18).frame(width:740,height:520).background(Ink.page).tint(Ink.jade)
         .onAppear { reset(); focus = true }
-        .onDisappear { reset() }
+        .onDisappear { reset(); s.clearAccessResults() }
         .onChange(of:query) { selection = nil }
         .onChange(of:scope) { selection = nil; focus = true }
         .onChange(of:s.generation) { reset() }

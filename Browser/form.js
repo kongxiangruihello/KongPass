@@ -18,7 +18,12 @@ function fillPage(origin, token, account, mode = "fill") {
   const fields = Array.from(document.querySelectorAll('input'));
   const shown = fields.filter(visible);
   const passwords = shown.filter(e=>e.type === 'password');
-  const description=e=>[e.placeholder,e.getAttribute?.('aria-label'),e.name,e.id].filter(Boolean).join(' ');
+  // Use associated labels only. Never inspect input values to classify fields.
+  const descriptors=e=>[e.placeholder,e.getAttribute?.('aria-label'),e.name,e.id,
+    ...Array.from(e.labels || [],label=>label.textContent?.trim().slice(0,120)),
+    ...(e.getAttribute?.('aria-labelledby') || '').split(/\s+/).filter(Boolean).slice(0,4)
+      .map(id=>document.getElementById(id)?.textContent?.trim().slice(0,120))].filter(Boolean);
+  const description=e=>descriptors(e).join(' ');
   const fresh = passwords.filter(e=>/new-password/i.test(e.autocomplete) || /新密码|确认密码|重复密码|new[_ -]?pass|confirm[_ -]?pass/i.test(description(e)));
   if (fresh.length) {
     if (mode === 'hint') {
@@ -53,17 +58,20 @@ function fillPage(origin, token, account, mode = "fill") {
   }
   const names = shown.filter(e=>/^(email|text|tel)$/.test(e.type) &&
     !/one-time-code|new-password|current-password/i.test(e.autocomplete) &&
-    !/验证码|校验码|动态码|短信码|captcha|verification.?code|\botp\b/i.test(description(e)));
+    !/验证码|校验码|动态码|短信码|安全码|图形码|captcha|verification.?code|security.?code|\botp\b/i.test(description(e)));
   const marked = e=>/(^|\s)username(\s|$)/i.test(e.autocomplete);
-  const accountID = e => [e.placeholder,e.getAttribute?.('aria-label'),e.name,e.id].some(raw=>{
-    const label=(raw||'').trim().replace(/^请(?:输入|填写)\s*/,'');
-    return /^(?:username|user_?id|account(?:[\s_]*id)?|login_?name|学工号|工号|学号|教工号|账号|帐号|用户名|手机号(?:码)?|邮箱|电子邮箱)(?:\s*[/／、]\s*(?:account\s*id|学号|工号|手机号|邮箱|用户名|账号|统一身份认证号))*$/i.test(label);
+  const accountID = e => descriptors(e).some(raw=>{
+    const label=(raw||'').trim().replace(/^请(?:输入|填写)\s*/,'').replace(/[：:*＊\s]+$/,'');
+    return /^(?:username|user_?id|account(?:[\s_]*id)?|login_?name|学工号|学号或工号|工号|学号|教工号|统一身份认证号|统一认证账号|校园卡号|账号|帐号|用户名|手机号(?:码)?|邮箱|电子邮箱)(?:\s*[/／、]\s*(?:account\s*id|学号|工号|手机号|邮箱|用户名|账号|统一身份认证号))*$/i.test(label);
   });
   const firstStep = passwords.length === 0;
   let pass, user, form;
   if (firstStep) {
-    if (names.length !== 1 || !(marked(names[0]) || accountID(names[0])) || fields.some(e=>e.type === 'password' && e.form === names[0].form)) return 'form';
-    user = names[0];
+    const candidates = names.filter(e=>marked(e) || accountID(e));
+    if (candidates.length !== 1) return 'form';
+    user = candidates[0];
+    if (names.some(e=>e!==user && e.form===user.form) ||
+        fields.some(e=>e.type==='password' && e.form===user.form)) return 'form';
     form = user.form;
   } else {
     if (passwords.length !== 1 || /one-time-code/i.test(passwords[0].autocomplete)) return 'form';
