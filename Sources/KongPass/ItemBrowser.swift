@@ -44,6 +44,7 @@ struct ItemBrowser: View {
         Button("移入回收站…",role:.destructive) { remove(item) }
     }
     @ViewBuilder private func flags(_ item: Item) -> some View {
+        if s.review.important.contains(item.id) { Image(systemName:"shield.fill").foregroundStyle(Ink.brass).help("重要账户") }
         if item.isPinned { Image(systemName:"pin.fill").foregroundStyle(.teal).help("已置顶") }
         if s.catalog.expiring.contains(item.id) { Image(systemName:"calendar.badge.clock").foregroundStyle(.orange).help("即将到期或已到期") }
         if s.catalog.reviewIDs.contains(item.id) { Image(systemName:"bell.fill").foregroundStyle(.orange).help("密码复核已到期") }

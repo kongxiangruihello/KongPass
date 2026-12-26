@@ -44,6 +44,10 @@ struct BatchView: View {
         working = true
         defer { working = false }
         problem = ""
+        if (choice == .move || choice == .trash) && s.blocksRemoval(ids) {
+            problem = s.removalWarning
+            return
+        }
         let picked = rows.filter { ids.contains($0.id) }
         let current = s.items
         let token = s.generation
@@ -60,6 +64,7 @@ struct BatchView: View {
                 }.value
                 s.tick()
                 guard token == s.generation, s.box != nil, !s.syncing, !s.updating, !s.busy, s.items == current else { throw Failure.changed }
+                if choice == .move && s.blocksRemoval(ids) { problem = s.removalWarning; return }
                 try plan.commit()
                 copied = true
                 if choice == .copy { s.message("已复制 \(picked.count) 项到「\(target.name)」"); dismiss(); return }

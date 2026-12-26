@@ -164,7 +164,7 @@ struct Gate: View {
                 }.buttonStyle(.link)
             }
             if s.busy { ProgressView().controlSize(.small) }
-            Text("2.5.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("2.6.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:316).padding(26)
                 .paperPanel(20)
                 .shadow(color:.black.opacity(0.07),radius:18,y:8)
@@ -199,6 +199,7 @@ struct LibraryView: View {
     @State private var moving = false
     @State private var smart: SmartFolder?
     @State private var sourceCategory = ""
+    @State private var reviewOpen = false
     @State private var health = false
     @State private var pickingBackup = false
     @State private var batch = false
@@ -264,6 +265,8 @@ struct LibraryView: View {
                         FolderRow(s:s,name:name) { sourceCategory = name; moving = true }.tag("c:" + name)
                     }
                 }
+                Button("账户检查…",systemImage:"checklist.checked") { reviewOpen = true }
+                    .buttonStyle(.plain).keyboardShortcut("i",modifiers:[.command,.shift])
                 SecuritySection(audit:s.audit)
                 Section("类型") {
                     ForEach(Kind.allCases,id: \.self) { kind in
@@ -389,6 +392,7 @@ struct LibraryView: View {
         .sheet(isPresented:$batch) {
             BatchView(s:s,rows:rows,preselected:marked.count > 1 ? marked : [])
         }
+        .sheet(isPresented:$reviewOpen) { ReviewDesk(s:s) }
         .sheet(isPresented:$health) { HealthView(s:s) }
         .sheet(isPresented:$recovering) {
             RecoveryView(s:s) { id in

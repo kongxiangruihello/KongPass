@@ -99,7 +99,10 @@ struct Detail: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 if kind.hasDeadline { DocumentSummary(s:s,item:item,edit:edit) }
-                if kind == .login { AccountStatus(s:s,item:item,edit:edit) }
+                if kind == .login {
+                    ImportantControl(s:s,item:item)
+                    AccountStatus(s:s,item:item,edit:edit)
+                }
                 if s.catalog.duplicates.contains(item.id) { MergePanel(s:s,item:item) }
                 Issues(s:s,item:item,edit:edit)
                 if !item.info.tags.isEmpty {

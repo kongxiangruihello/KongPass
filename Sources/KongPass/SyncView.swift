@@ -52,6 +52,11 @@ struct SyncView: View {
     }
     func commit() {
         guard let plan else { return }
+        if s.reviewUnavailable { notice = s.removalWarning; return }
+        if let resolved = try? plan.merge.resolve(choices), !s.review.permits(s.items,replacingWith:resolved) {
+            notice = s.removalWarning
+            return
+        }
         working = true
         Task {
             do {

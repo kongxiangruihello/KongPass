@@ -5,6 +5,43 @@ import VaultCore
 
 @MainActor final class Store: ObservableObject {
     @Published private(set) var recent = RecentAccounts()
+    @Published private(set) var review = ReviewPlan()
+    @Published private(set) var reviewUnavailable = false
+    private func reviewKey(_ box:Box) -> String {
+        "review." + slot.id + "." + box.salt.base64EncodedString()
+    }
+    @discardableResult func updateReview(_ next:ReviewPlan) -> Bool {
+        guard let box, !reviewUnavailable, !syncing, !busy, !updating else { return false }
+        do {
+            let bytes = try box.sealReview(next)
+            UserDefaults.standard.set(bytes,forKey:reviewKey(box))
+            review = next
+            return true
+        } catch { self.error = "本机整改设置未保存，请检查容量。"; return false }
+    }
+    func markImportant(_ id:UUID) {
+        tick()
+        guard catalog.item(id)?.info.type == .login else { return }
+        var next = review
+        if !next.important.insert(id).inserted { next.important.remove(id) }
+        updateReview(next)
+    }
+    func blocksRemoval(_ ids:Set<UUID>) -> Bool {
+        reviewUnavailable || !review.important.isDisjoint(with:ids)
+    }
+    var removalWarning:String {
+        reviewUnavailable ? "本机保护设置无法读取，已暂停移除操作。请在账户检查中核对。" : "包含重要账户。请先在详情中取消保护。"
+    }
+    func resetBadReview() {
+        guard reviewUnavailable, let box, !busy, !syncing, !updating else { return }
+        let key = reviewKey(box)
+        if let data = UserDefaults.standard.data(forKey:key) {
+            UserDefaults.standard.set(data,forKey:key+".damaged."+UUID().uuidString)
+        }
+        UserDefaults.standard.removeObject(forKey:key)
+        review = ReviewPlan()
+        reviewUnavailable = false
+    }
     @Published private(set) var folders: [SmartFolder] = []
     @Published private(set) var patterns: [ItemPattern] = []
     private func patternKey(_ b:Box) -> String { "patterns." + slot.id + "." + b.salt.base64EncodedString() }
@@ -32,13 +69,20 @@ import VaultCore
     }
     func visit(_ id: UUID) {
         tick()
-        if box != nil, catalog.item(id)?.info.type == .login, recent.ids.first != id { recent.visit(id) }
+        guard box != nil, catalog.item(id)?.info.type == .login else { return }
+        if recent.ids.first != id { recent.visit(id) }
+        if review.track && !(review.visits[id].map { Calendar.current.isDateInToday($0) } ?? false) {
+            var next = review
+            next.record(id)
+            updateReview(next)
+        }
     }
     func combine(_ primary: Item, _ other: Item) -> Bool {
         tick()
         guard let recovery, !busy, !syncing, let a = catalog.item(primary.id), let b = catalog.item(other.id),
               a == primary, b == other else { return false }
         do {
+            guard !blocksRemoval([b.id]) else { error = removalWarning; return false }
             let merged = try AccountKey.merge(keeping:a,removing:b)
             _ = try recovery.discard(b)
             guard save(items.filter { $0.id != b.id }.map { $0.id == a.id ? merged : $0 }) else { return false }
@@ -137,9 +181,13 @@ import VaultCore
                 try PasswordChange(snapshot:snapshot,current:current,next:next)
             }.value
             guard token == generation, self.snapshot == snapshot, !syncing, !updating else { return false }
+            guard !reviewUnavailable else { return false }
+            let updatedReview = try plan.newBox.sealReview(review)
             let updatedPatterns = try plan.newBox.sealPatterns(patterns)
             let updatedRules = try plan.newBox.sealFolders(folders)
             try plan.commit(to:file)
+            UserDefaults.standard.set(updatedReview,forKey:reviewKey(plan.newBox))
+            UserDefaults.standard.removeObject(forKey:reviewKey(box))
             UserDefaults.standard.set(updatedPatterns,forKey:patternKey(plan.newBox))
             UserDefaults.standard.removeObject(forKey:patternKey(box))
             UserDefaults.standard.set(updatedRules,forKey:folderKey(plan.newBox))
@@ -202,6 +250,8 @@ import VaultCore
         box = nil
         snapshot = nil
         recent = RecentAccounts()
+        review = ReviewPlan()
+        reviewUnavailable = false
         clearSearches()
         browserTask = nil
         generatorOpen = false
@@ -321,6 +371,12 @@ import VaultCore
                     do { patterns = try b.openPatterns(data) }
                     catch { patterns = []; message("无法读取本机模板，保险箱项目未受影响。") }
                 } else { patterns = [] }
+                review = ReviewPlan()
+                reviewUnavailable = false
+                if let bytes = UserDefaults.standard.data(forKey:reviewKey(b)) {
+                    do { review = try b.openReview(bytes) }
+                    catch { reviewUnavailable = true; message(removalWarning) }
+                }
                 backupPlan = UserDefaults.standard.data(forKey:planKey(b)).flatMap { try? JSONDecoder().decode(BackupPlan.self,from:$0) }
                 box = b
                 if PendingSave.pending(base) {
@@ -391,6 +447,7 @@ import VaultCore
         tick()
         guard let recovery, !busy, !syncing, let current = items.first(where:{ $0.id == item.id }) else { return false }
         do {
+            guard !blocksRemoval([current.id]) else { error = removalWarning; return false }
             _ = try recovery.discard(current)
             guard save(items.filter { $0.id != current.id }) else {
                 error += " 回收站保留了一份副本。"
@@ -407,6 +464,11 @@ import VaultCore
     func save(_ proposed: [Item], restoring: Bool = false) -> Bool {
         guard !busy, !syncing, !updating, let box, let snapshot else { return false }
         do {
+            guard review.permits(items,replacingWith:proposed),
+                  !reviewUnavailable || Set(items.map(\.id)).isSubset(of:Set(proposed.map(\.id))) else {
+                self.error = removalWarning
+                return false
+            }
             let list = restoring ? proposed : catalog.stamped(proposed)
             let data = try box.seal(list)
             let archive = Recovery(root:base,box:box)
@@ -501,6 +563,7 @@ import VaultCore
         let token = generation
         let local = file
         let root = base
+        guard !reviewUnavailable, review.permits(items,replacingWith:try plan.merge.resolve(choices)) else { throw SyncIssue.changed }
         let outcome = try await Task.detached {
             let archive = Recovery(root:root,box:box)
             let saved = try archive.checkpoint(snapshot)
