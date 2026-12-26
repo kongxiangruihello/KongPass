@@ -1,13 +1,17 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><title>孔钥</title><link rel="stylesheet" href="popup.css"></head>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>孔钥 · 网站账户</title><link rel="stylesheet" href="popup.css"></head>
 <body>
-<header><img src="icon.png" width="38" height="38" alt=""><div>孔钥 <small>KONGPASS</small><strong id="origin">正在核对网址</strong></div></header>
-<main><h1 id="title">正在识别页面…</h1><p id="tip" role="status"></p>
+<header><div class="brand"><img src="icon.png" width="40" height="40" alt=""><b>孔钥</b><small>KONGPASS</small><span>2.1</span></div>
+<strong id="origin" dir="ltr">正在核对网址</strong></header>
+<main><section class="summary"><h1 id="title">正在识别页面…</h1><p id="tip" role="status"></p></section>
 <section hidden id="actions">
 <button id="fill">填写登录账户</button>
+<button id="username">仅填写用户名</button>
+<button id="password">仅填写密码</button>
+<button id="matches">查看匹配账户</button>
 <button id="otp">复制动态验证码</button>
 <button id="register">保存新账户…</button>
 <button id="update">更新登录密码…</button>
 </section></main>
-<footer>在本机确认 · 不自动提交表单</footer>
-<script src="popup.js"></script></body></html>
+<footer>本机确认　·　不自动提交　·　不保存网页输入</footer>
+<script src="form.js"></script><script src="popup.js"></script></body></html>

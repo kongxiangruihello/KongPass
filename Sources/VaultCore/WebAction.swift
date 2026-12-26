@@ -1,7 +1,7 @@
 import Foundation
 
 public struct WebAction: Identifiable {
-    public enum TaskKind: String { case register, update, otp }
+    public enum TaskKind: String { case register, update, otp, matches }
     public let id = UUID()
     public let site: Site
     public let kind: TaskKind

@@ -152,7 +152,7 @@ struct Gate: View {
                 }.buttonStyle(.link)
             }
             if s.busy { ProgressView().controlSize(.small) }
-            Text("2.0.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("2.1.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:316).padding(26)
                 .background(.regularMaterial,in:RoundedRectangle(cornerRadius:24))
                 .overlay(RoundedRectangle(cornerRadius:24).strokeBorder(Color.teal.opacity(0.2)))

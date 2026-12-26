@@ -1,0 +1,86 @@
+// Runs in the top document's isolated world only. Never submit a form.
+function fillPage(origin, token, account, mode = "fill") {
+  const previous = globalThis.kpPending;
+  if (previous && mode !== "scan") previous.cancel();
+  if (window !== top || location.protocol !== 'https:' || location.origin !== origin ||
+      document.visibilityState !== 'visible') return 'page';
+  function visible(el) {
+    if (!el || !el.isConnected || el.disabled || el.readOnly || el.closest('[inert],[hidden],[aria-hidden=true]')) return false;
+    const box = el.getBoundingClientRect();
+    if (box.width < 12 || box.height < 10 || box.bottom <= 0 || box.right <= 0 ||
+        box.left >= innerWidth || box.top >= innerHeight) return false;
+    for (let p = el; p; p = p.parentElement) {
+      const style = getComputedStyle(p);
+      if (style.display === 'none' || style.visibility !== 'visible' || Number(style.opacity) < 0.1) return false;
+    }
+    return document.elementFromPoint(box.left+box.width/2,box.top+box.height/2) === el;
+  }
+  const fields = Array.from(document.querySelectorAll('input'));
+  const shown = fields.filter(visible);
+  const passwords = shown.filter(e=>e.type === 'password');
+  const fresh = passwords.filter(e=>/new-password/i.test(e.autocomplete));
+  if (fresh.length) {
+    if (mode !== 'scan') return 'form';
+    return passwords.some(e=>e.form === fresh[0].form && /current-password/i.test(e.autocomplete)) ? 'update' : 'register';
+  }
+  const codes = shown.filter(e=>/one-time-code/i.test(e.autocomplete));
+  if (!passwords.length && codes.length) return mode === 'scan' ? 'otp' : 'form';
+  const names = shown.filter(e=>/^(email|text|tel)$/.test(e.type) &&
+    !/one-time-code|new-password|current-password/i.test(e.autocomplete));
+  const marked = e=>/(^|\s)username(\s|$)/i.test(e.autocomplete);
+  const firstStep = passwords.length === 0;
+  let pass, user, form;
+  if (firstStep) {
+    if (names.length !== 1 || !marked(names[0]) || fields.some(e=>e.type === 'password' && e.form === names[0].form)) return 'form';
+    user = names[0];
+    form = user.form;
+  } else {
+    if (passwords.length !== 1 || /one-time-code/i.test(passwords[0].autocomplete)) return 'form';
+    pass = passwords[0];
+    form = pass.form;
+    const same = names.filter(e=>e.form === form);
+    const explicit = same.filter(marked);
+    if (same.length > 1 && explicit.length !== 1) return 'form';
+    user = explicit[0] || same[0];
+  }
+  if (!form) return 'form';
+  function sameSite(raw) {
+    try {
+      const dest = new URL(raw || location.href,document.baseURI);
+      return dest.origin === origin && dest.protocol === 'https:' && !dest.username && !dest.password;
+    } catch { return false; }
+  }
+  if (!sameSite(form.getAttribute('action')) ||
+      Array.from(document.querySelectorAll('[formaction]')).some(e=>e.form === form && !sameSite(e.formAction))) return 'form';
+  if (pass?.value || (firstStep && user.value)) return 'occupied';
+  const kind = firstStep ? 'username' : user ? 'fill' : 'password';
+  if (mode === 'scan') return kind;
+  if (mode !== kind) return 'form';
+  if (!account) {
+    const watch = new AbortController();
+    const cancel = () => {
+      if (globalThis.kpPending?.cancel === cancel) delete globalThis.kpPending;
+      watch.abort();
+      clearTimeout(timer);
+    };
+    const timer = setTimeout(cancel,60000);
+    const options = {signal:watch.signal};
+    document.addEventListener('visibilitychange',cancel,options);
+    for(const event of ['pagehide','hashchange','popstate']) window.addEventListener(event,cancel,options);
+    globalThis.kpPending = {token,pass,user,form,kind,href:location.href,started:performance.now(),cancel};
+    return 'ready';
+  }
+  if (!previous || previous.href !== location.href || performance.now()-previous.started >= 60000 || token !== previous.token || pass !== previous.pass || user !== previous.user ||
+      form !== previous.form || account.origin !== origin || previous.kind !== kind || (firstStep ? !account.login : !account.password)) return 'page';
+  if (user && user.value && user.value !== account.login) return 'mismatch';
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+  // Set both controls before dispatching events, which can cause page scripts to rebuild the form.
+  if (user && account.login) set.call(user,account.login);
+  if (pass) set.call(pass,account.password);
+  for (const el of [user,pass]) if (el) {
+    el.dispatchEvent(new Event('input',{bubbles:true}));
+    el.dispatchEvent(new Event('change',{bubbles:true}));
+  }
+  return firstStep ? 'named' : 'ok';
+}
+

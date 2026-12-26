@@ -29,7 +29,7 @@ final class WebActionTests: XCTestCase {
     func testRequestLifetimeAndScope() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:root) }
-        for kind in ["register","update","otp"] {
+        for kind in ["register","update","otp","matches"] {
             let action = try XCTUnwrap(WebAction(origin:"https://example.org",action:kind))
             let url = try action.stage(in:root)
             XCTAssertFalse(url.absoluteString.contains("example.org"))
@@ -68,5 +68,39 @@ final class WebActionTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath:file.path))
         XCTAssertThrowsError(try WebAction.consume(link,in:root))
         for url in [unknown,other,symlink] { XCTAssertTrue(fm.fileExists(atPath:url.path)) }
+    }
+    func testStepSpecificResponse() throws {
+        let site = try XCTUnwrap(Site("https://login.example.org"))
+        var item = Item(kind:.login)
+        item.login = "sample"
+        item.password = "password-fixture"
+        item.site = site.origin
+        item.note = "private fixture"
+        let first = try FillMode.username.response(item,site:site)
+        XCTAssertEqual(first,["status":"ok","origin":site.origin,"login":item.login])
+        let second = try FillMode.password.response(item,site:site)
+        XCTAssertEqual(second,["status":"ok","origin":site.origin,"password":item.password])
+        let both = try FillMode.fill.response(item,site:site)
+        XCTAssertEqual(both.count,4)
+        XCTAssertEqual(both["login"],item.login)
+        XCTAssertEqual(both["password"],item.password)
+        item.login = ""
+        XCTAssertThrowsError(try FillMode.username.response(item,site:site))
+        XCTAssertTrue(FillMode.username.candidates([item],site:site).isEmpty)
+    }
+    func testStepOriginChecks() throws {
+        let site = try XCTUnwrap(Site("https://login.example.org"))
+        var item = Item(kind:.login)
+        item.login = "user"
+        item.password = "fixture"
+        item.site = "https://other.example.org"
+        for mode in [FillMode.username,.password,.fill] {
+            XCTAssertThrowsError(try mode.response(item,site:site))
+            XCTAssertTrue(mode.candidates([item],site:site).isEmpty)
+        }
+        item.info.otherSites = [site.origin]
+        XCTAssertEqual(FillMode.password.candidates([item],site:site),[item])
+        XCTAssertNil(WebAction(origin:site.origin,action:"username"))
+        XCTAssertNil(WebAction(origin:site.origin,action:"password"))
     }
 }

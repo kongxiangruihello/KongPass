@@ -8,70 +8,112 @@ struct WebPanel: View {
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
     @State private var selection: UUID?
+    @State private var confirm = false
     private var otp: Bool { request.kind == .otp }
     private var registering: Bool { request.kind == .register }
-    private var matches: [Item] {
-        s.catalog.results(search,favorites:true).filter {
-            request.site.accepts($0) && (!otp || OTP($0.info.seed ?? "") != nil)
+    private var browsing: Bool { request.kind == .matches }
+    private var title: String {
+        switch request.kind {
+        case .otp: return "复制动态验证码"
+        case .register: return "保存新账户"
+        case .matches: return "查看匹配账户"
+        case .update: return "更新登录密码"
         }
+    }
+    private var matches: [Item] {
+        let rows = request.site.fillChoices(s.items).filter { !otp || s.audit.configured.contains($0.id) }
+        if search.isEmpty { return rows }
+        return Site.choiceIndices(rows,query:search).map { rows[$0] }
+    }
+    private func proceed() {
+        s.tick()
+        guard s.box != nil, s.browserTask?.id == request.id, request.valid() else { dismiss(); return }
+        if registering {
+            var draft = Item(kind:.login)
+            draft.site = request.site.origin
+            draft.name = String(draft.site.dropFirst(8))
+            choose(draft)
+            return
+        }
+        guard let item = matches.first(where:{ $0.id == selection }) else { return }
+        if browsing {
+            s.requested = item.id
+            dismiss()
+        } else if otp {
+            guard let code = OTP(item.info.seed ?? "") else { return }
+            let now = Date()
+            s.visit(item.id)
+            s.copy(code.code(now),validFor:code.remaining(now))
+            dismiss()
+        } else { choose(item) }
+    }
+    private func row(_ item:Item) -> some View {
+        let primary = Site(item.site,saved:true) == request.site
+        return HStack(spacing:10) {
+            SiteBadge(item:item,side:34)
+            VStack(alignment:.leading) {
+                Text(verbatim:item.name).bold()
+                Text(verbatim:item.login + " · " + item.category).foregroundStyle(.secondary)
+            }.lineLimit(1)
+            Spacer()
+            if item.isPinned { Image(systemName:"pin.fill").foregroundStyle(.teal) }
+            if item.star { Image(systemName:"star.fill").foregroundStyle(.orange) }
+            Text(primary ? "主网站" : "关联网站").font(.caption)
+                .padding(5).background(Color.secondary.opacity(0.12),in:Capsule())
+        }.padding(.vertical,3).tag(item.id)
     }
     var body: some View {
         let rows = matches
+        let selected = rows.first { $0.id == selection }
         VStack(alignment:.leading,spacing:14) {
-            Label(otp ? "复制动态验证码" : registering ? "保存新账户" : "更新登录密码", systemImage:"globe")
-                .font(.title2.bold())
+            Label(title,systemImage:"globe").font(.title2.bold())
             Text(verbatim:request.site.origin).font(.headline).textSelection(.enabled)
             HStack {
-                Text("当前保险箱 · " + s.slot.name).lineLimit(1)
+                Text(verbatim:s.slot.name + " · " + String(rows.count) + " 项匹配").lineLimit(1)
                 Spacer()
                 TimelineView(.periodic(from:.now,by:1)) { context in
-                    Text("请求剩余 \(max(0,Int(request.expires.timeIntervalSince(context.date)))) 秒")
-                        .monospacedDigit()
+                    Text("请求剩余 \(max(0,Int(request.expires.timeIntervalSince(context.date)))) 秒").monospacedDigit()
                 }
             }.foregroundStyle(.secondary)
             if registering {
-                Text("请确认网站已接受注册。下一步在孔钥里输入用户名和密码，保存后生效。")
-                if !rows.isEmpty { Text("已有 \(rows.count) 条匹配记录，请避免重复创建。").foregroundStyle(.orange) }
+                Text("确认注册成功后，在孔钥中手动输入账户信息。")
+                if !rows.isEmpty { Text("此站点已有匹配记录，请先核对，避免重复创建。").foregroundStyle(.orange) }
             } else {
-                TextField("搜索匹配账户",text:$search).textFieldStyle(.roundedBorder)
-                List(rows,selection:$selection) { i in
-                    HStack {
-                        SiteBadge(item:i,side:32)
-                        VStack(alignment:.leading) {
-                            Text(verbatim:i.name).bold()
-                            Text(verbatim:i.login).foregroundStyle(.secondary)
-                        }.lineLimit(1)
-                        Spacer()
-                        if i.isPinned { Image(systemName:"pin.fill").foregroundStyle(.teal) }
-                        if i.star { Image(systemName:"star.fill").foregroundStyle(.orange) }
-                    }.tag(i.id)
-                }.frame(height:160).overlay {
-                    if rows.isEmpty { Text(otp ? "没有匹配的验证码账户" : "没有匹配的登录账户").foregroundStyle(.secondary) }
+                TextField("搜索名称、用户名或分类",text:$search).textFieldStyle(.roundedBorder)
+                List(rows,selection:$selection) { item in row(item) }
+                    .frame(height:180).overlay {
+                        if rows.isEmpty { Text(otp ? "没有匹配的验证码账户" : "没有匹配的登录账户").foregroundStyle(.secondary) }
+                    }
+                if browsing {
+                    Text("打开详情后可在本机复制所需字段。账户列表不会发给浏览器。")
+                } else if otp {
+                    if let item = selected, let code = OTP(item.info.seed ?? "") {
+                        TimelineView(.periodic(from:.now,by:1)) { context in
+                            let remaining = code.remaining(context.date)
+                            Text("本期验证码还剩 \(remaining) 秒" + (remaining <= 5 ? " · 即将刷新，建议稍候" : ""))
+                                .foregroundStyle(remaining <= 5 ? Color.orange : Color.teal).monospacedDigit()
+                        }
+                    }
+                    Text("在本机复制，回到网页粘贴。到期或达到剪贴板时限后清除。")
+                } else {
+                    Text("请确认网站已接受新密码。下一步在孔钥中编辑，保存后才会生效。")
                 }
-                Text(otp ? "验证码只复制到本机剪贴板，不发送给浏览器。" : "请确认网站已接受修改。下一步在编辑框中输入新密码，核对后保存。")
             }
             HStack {
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
-                Button(registering ? "新建账户…" : otp ? "复制验证码" : "编辑所选账户…") {
-                    s.tick()
-                    guard s.box != nil, s.browserTask?.id == request.id, request.valid() else { dismiss(); return }
-                    if registering {
-                        var i = Item(kind:.login)
-                        i.site = request.site.origin
-                        i.name = String(i.site.dropFirst(8))
-                        choose(i)
-                    } else if let i = rows.first(where:{ $0.id == selection }) {
-                        if otp, let code = OTP(i.info.seed ?? "") {
-                            let now = Date()
-                            s.visit(i.id); s.copy(code.code(now),validFor:code.remaining(now)); dismiss()
-                        } else if !otp { choose(i) }
-                    }
-                }.buttonStyle(.borderedProminent)
-                .disabled(!registering && !rows.contains(where:{ $0.id == selection }))
+                Button(browsing ? "打开详情" : otp ? "复制验证码" : registering ? "新建账户…" : "编辑所选账户…") {
+                    if browsing || otp { proceed() } else { confirm = true }
+                }.buttonStyle(.borderedProminent).disabled(!registering && selected == nil)
             }
-        }.padding(24).frame(width:470)
+        }.padding(24).frame(width:490)
         .onAppear { if rows.count == 1 { selection = rows.first?.id } }
-
+        .onChange(of:search) { selection = nil }
+        .alert(registering ? "已在网站完成注册？" : "已在网站修改密码？",isPresented:$confirm) {
+            Button("继续编辑") { proceed() }
+            Button("取消",role:.cancel) {}
+        } message: {
+            Text(verbatim:request.site.origin + "\n" + (selected.map { $0.name + " · " + $0.login } ?? "请核对网站，孔钥不会读取网页中输入的密码。"))
+        }
     }
 }

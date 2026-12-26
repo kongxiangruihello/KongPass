@@ -25,6 +25,7 @@ const win = new EventTarget();
 const env = {AbortController,setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),clearTimeout,performance:{now:()=>now},window:win,top:win,document,location:url,URL,HTMLInputElement:Input,Event,
     innerWidth:1000,innerHeight:800,getComputedStyle:()=>({visibility:'visible',opacity:'1'}),
     chrome:{runtime:{onMessage:{addListener(){}}}}};
+env.importScripts=file=>vm.runInNewContext(fs.readFileSync('Browser/'+file,'utf8'),env);
 vm.runInNewContext(fs.readFileSync('Browser/worker.js','utf8'),env);
 const run = reply=>env.fillPage(url.origin,'token',reply);
 const reply = {login:'fixture',password:'test-only',origin:url.origin};
@@ -99,25 +100,79 @@ console.log('Browser matching and field checks OK');
 assert.equal(manifest.action.default_popup,'popup.html');
 const popup=fs.readFileSync('Browser/popup.js','utf8');
 new vm.Script(popup);
-vm.runInNewContext(popup.slice(0,popup.indexOf('const get =')),env);
+const scan=()=>env.fillPage(url.origin,null,null,'scan');
 env.top=win;
 form.getAttribute=()=>'/sign-in';
-assert.equal(env.detectPage(),'fill');
+assert.equal(scan(),'fill');
 pass.autocomplete='new-password';
-assert.equal(env.detectPage(),'register');
+assert.equal(scan(),'register');
 const current=new Input('password',210);
 current.autocomplete='current-password';
 fields.push(current);
-assert.equal(env.detectPage(),'update');
+assert.equal(scan(),'update');
 fields.pop();
 fields.pop();
 user.autocomplete='one-time-code';
-assert.equal(env.detectPage(),'otp');
+assert.equal(scan(),'otp');
 document.visibilityState='hidden';
-assert.equal(env.detectPage(),'blocked');
+assert.equal(scan(),'page');
+document.visibilityState='visible';
+user.autocomplete='username';
+user.v='';
+assert.equal(scan(),'username');
+const first = data=>env.fillPage(url.origin,'first',data,'username');
+assert.equal(first(null),'ready');
+assert.equal(first({origin:url.origin,login:'sample'}),'named');
+assert.equal(user.v,'sample');
+assert.equal(scan(),'occupied');
+user.v='';
+user.autocomplete='email';
+assert.equal(scan(),'form');
+user.autocomplete='username';
+assert.equal(first(null),'ready');
+fields.push(pass);
+pass.autocomplete='current-password';
+assert.equal(first({origin:url.origin,login:'sample'}),'form');
+assert.equal(user.v,'');
+fields.shift();
+assert.equal(scan(),'password');
+const second = data=>env.fillPage(url.origin,'second',data,'password');
+assert.equal(second(null),'ready');
+assert.equal(second({origin:url.origin,password:'sample'}),'ok');
+assert.equal(pass.v,'sample');
+pass.v='';
+form.getAttribute=()=> 'https://other.example.org/';
+assert.equal(scan(),'form');
+form.getAttribute=()=>'/sign-in';
+pass.x=2000;
+assert.equal(scan(),'form');
+pass.x=100;
+console.log('Separate login steps and form changes OK');
 console.log('Popup form classification OK');
 
+async function checkPopup() {
+  const html=fs.readFileSync('Browser/popup.html','utf8');
+  assert(html.indexOf('src="form.js"')>=0 && html.indexOf('src="form.js"')<html.indexOf('src="popup.js"'));
+  assert.equal(manifest.version,'2.1.0');
+  for (const mode of ['username','password','fill','otp','register','update','form','occupied','page']) {
+    const nodes={};
+    for (const [,id] of html.matchAll(/id="(\w+)"/g)) nodes[id]={id,classList:{add(){}}};
+    const actions=nodes.actions;
+    actions.hidden=true;
+    actions.prepend=b=>actions.first=b.id;
+    actions.querySelectorAll=()=>Array.from(html.matchAll(/<button id="(\w+)"/g),m=>nodes[m[1]]);
+    const ctx={URL,document:{getElementById:id=>nodes[id]},fillPage:env.fillPage,
+      chrome:{tabs:{query:async()=>[{id:2,url:url.href}]},scripting:{executeScript:async()=>[{documentId:'doc',result:mode}]}}};
+    await vm.runInNewContext(popup,ctx);
+    if(mode==='page') {assert.equal(actions.hidden,true);continue;}
+    assert.equal(actions.hidden,false);
+    assert.equal(actions.first,['form','occupied'].includes(mode)?'matches':mode);
+    for (const id of ['fill','username','password']) assert.equal(nodes[id].hidden,id!==mode);
+  }
+  console.log('Popup routing OK');
+}
 async function checkDispatch() {
+  await checkPopup();
   const tab = {id:2,active:true,url:url.href};
   const message = {action:'otp',tabId:tab.id,href:url.href,doc:'doc'};
   const received = [];
@@ -143,6 +198,36 @@ async function checkDispatch() {
     await env.show(tab.id,result);
     assert.equal(badge,expected);
   }
+  received.length=0;
+  assert.equal(await env.perform({...message,action:'matches'}),'opened');
+  assert.equal(JSON.stringify(received),JSON.stringify([{action:'matches',target:url.origin}]));
+  const calls=[];
+  env.chrome.scripting.executeScript=async ({func,args})=>{
+    calls.push(args);
+    return [{documentId:'doc',result:func(...args)}];
+  };
+  env.chrome.runtime.sendNativeMessage=async(host,data)=>{
+    assert.equal(data.action,'password');
+    assert.equal(data.target,url.origin);
+    return {origin:url.origin,status:'ok',password:'only-test'};
+  };
+  assert.equal(await env.perform({...message,action:'password'}),'ok');
+  assert.equal(pass.v,'only-test');
+  assert.equal('login' in calls.at(-1)[2],false);
+  pass.v='';
+  fields.splice(0,1,user);
+  user.autocomplete='username';
+  env.chrome.runtime.sendNativeMessage=async()=>({...reply,status:'ok'});
+  assert.equal(await env.perform({...message,action:'username'}),'host');
+  assert.equal(user.v,'');
+  env.chrome.runtime.sendNativeMessage=async(host,data)=>{
+    assert.equal(data.action,'username');
+    return {origin:url.origin,status:'ok',login:'test-user'};
+  };
+  assert.equal(await env.perform({...message,action:'username'}),'named');
+  assert.equal(user.v,'test-user');
+  assert.equal('password' in calls.at(-1)[2],false);
+  console.log('Separate step dispatch and field isolation OK');
   console.log('Tab cancellation, handoff and badge checks OK');
 }
 checkDispatch().catch(err=>{console.error(err);process.exitCode=1;});

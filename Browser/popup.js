@@ -1,51 +1,42 @@
-function detectPage() {
-  if (window !== top || location.protocol !== 'https:' || document.visibilityState !== 'visible') return 'blocked';
-  const fields = Array.from(document.querySelectorAll('input')).filter(el =>
-    !el.disabled && !el.readOnly && !el.closest('[hidden],[inert],[aria-hidden=true]') &&
-    el.getBoundingClientRect().width >= 12 && el.getBoundingClientRect().height >= 10 &&
-    getComputedStyle(el).visibility === 'visible');
-  const passwords = fields.filter(el=>el.type === 'password');
-  const fresh = passwords.filter(el=>/new-password/i.test(el.autocomplete));
-  if (fresh.length && passwords.some(el=>el.form === fresh[0].form && /current-password/i.test(el.autocomplete))) return 'update';
-  if (fresh.length) return 'register';
-  if (passwords.length === 1 && passwords[0].form) return 'fill';
-  if (fields.some(el=>/one-time-code/i.test(el.autocomplete))) return 'otp';
-  return 'other';
-}
 const get = id=>document.getElementById(id);
+const labels = {
+  fill:['登录账户','请核对上方网址。选择账户后填写用户名与密码。'],
+  username:['分步登录 · 用户名','只填写用户名。进入密码页后请再次点击孔钥。'],
+  password:['分步登录 · 密码','网页未显示用户名输入框，请核对上一步使用的账户。'],
+  register:['可能是注册页面','注册成功后，请在孔钥中手动保存新账户。'],
+  update:['可能是修改密码页面','网站确认改密成功后，请在孔钥中更新密码。'],
+  otp:['动态验证码','在孔钥内确认并复制，再回到网页粘贴。'],
+  occupied:['输入框已有内容','不会覆盖已有内容。请核对后自行继续。'],
+  form:['未识别到可填写的表单','请显示单一同站登录表单，或在孔钥中查看匹配账户。']
+};
 async function start() {
   const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
   const url = new URL(tab.url);
-  if (url.protocol !== 'https:' || url.username || url.password) throw Error();
+  if (url.protocol !== 'https:' || url.username || url.password || tab.pendingUrl) throw Error();
   get('origin').textContent=url.origin;
-  const [scan]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:detectPage});
+  const [scan]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:fillPage,args:[url.origin,null,null,'scan']});
   const mode=scan.result;
-  if (!scan.documentId || mode==='blocked') throw Error();
-  const labels={
-    fill:['登录页面','选择账户后填写，请自行核对并提交。'],
-    register:['可能是注册页面','注册成功后，请在孔钥中手动保存新账户。'],
-    update:['可能是修改密码页面','网站确认改密成功后，请在孔钥中更新密码。'],
-    otp:['动态验证码','在孔钥中选择账户并复制验证码。'],
-    other:['未识别出单一登录表单','可在孔钥中保存账户、更新密码或复制验证码。']
-  };
+  if (!scan.documentId || !Object.hasOwn(labels,mode)) throw Error();
   [get('title').textContent,get('tip').textContent]=labels[mode];
   const actions=get('actions');
-  actions.hidden=false;
-  if(mode!=='other') {
-    get(mode).className='primary';
-    actions.prepend(get(mode));
+  for (const key of ['username','password','fill']) get(key).hidden=key!==mode;
+  const lead=get(mode) || get('matches');
+  lead.className='primary';
+  actions.prepend(lead);
+  if (get('fill').hidden && get('username').hidden && get('password').hidden) {
+    (lead.id==='matches'?get('otp'):get('matches')).classList.add('wide');
   }
-  get('fill').disabled=mode!=='fill';
-  for (const btn of actions.querySelectorAll('button')) btn.onclick=async()=>{
-    for(const b of actions.querySelectorAll('button')) b.disabled=true;
+  actions.hidden=false;
+  const buttons=actions.querySelectorAll('button');
+  for (const btn of buttons) btn.onclick=async()=>{
+    if(btn.hidden || btn.disabled) return;
+    for(const b of buttons) b.disabled=true;
     get('tip').textContent='请在本机确认…';
     try {
       const msg=await chrome.runtime.sendMessage({action:btn.id,tabId:tab.id,href:tab.url,doc:scan.documentId});
       get('tip').textContent=msg || '请重新点击扩展图标。';
     } catch { get('tip').textContent='请重新配置并加载扩展。'; }
-    finally {
-      for (const b of actions.querySelectorAll('button')) b.disabled=b.id==='fill' && mode!=='fill';
-    }
+    finally { for (const b of buttons) b.disabled=false; }
   };
 }
 start().catch(()=>{

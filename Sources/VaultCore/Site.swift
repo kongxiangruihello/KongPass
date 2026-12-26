@@ -43,3 +43,24 @@ public struct Site: Equatable {
         return main == self || (item.info.otherSites ?? []).contains(origin)
     }
 }
+
+public enum FillMode: String {
+    case fill, username, password
+    public func candidates(_ items:[Item],site:Site) -> [Item] {
+        site.fillChoices(items).filter { self != .username || !$0.login.isEmpty }
+    }
+    public func response(_ item:Item,site:Site) throws -> [String:String] {
+        guard site.accepts(item), !item.password.isEmpty, self != .username || !item.login.isEmpty else { throw Failure.invalid }
+        var result = ["status":"ok","origin":site.origin]
+        if self != .username { result["password"] = item.password }
+        if self != .password { result["login"] = item.login }
+        return result
+    }
+    public var title: String {
+        switch self {
+        case .username: return "仅填写用户名"
+        case .password: return "仅填写密码"
+        case .fill: return "填写登录账户"
+        }
+    }
+}

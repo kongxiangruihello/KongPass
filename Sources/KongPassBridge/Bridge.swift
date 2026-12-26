@@ -31,6 +31,10 @@ func readSite() throws -> (Site,String) {
     guard (1...2048).contains(size) else { throw Failure.invalid }
     let obj = try JSONDecoder().decode([String:String].self,from:readExact(size))
     if let action = obj["action"] {
+        if action == "username" || action == "password" {
+            guard let raw = obj["target"], let site = Site(raw), raw == site.origin else { throw Failure.invalid }
+            return (site,action)
+        }
         guard let task = WebAction(origin:obj["target"] ?? "",action:action) else { throw Failure.invalid }
         return (task.site,action)
     }
@@ -57,12 +61,13 @@ func readSite() throws -> (Site,String) {
     let search = NSSearchField(frame:NSRect(x:0,y:36,width:398,height:26))
     let button: NSButton
     let accounts: [Item]
+    private var shortcuts = [NSButton]()
     private var indices = [Int]()
     init(_ matches:[Item],_ confirm:NSButton) {
         accounts = matches
         button = confirm
         super.init()
-        container.frame = NSRect(x:0,y:0,width:398,height:matches.count > 1 ? 64 : 30)
+        container.frame = NSRect(x:0,y:0,width:398,height:matches.count > 1 ? 100 : 30)
         container.addSubview(menu)
         menu.target = self
         menu.action = #selector(changed(_:))
@@ -70,6 +75,17 @@ func readSite() throws -> (Site,String) {
             search.placeholderString = "按用户名、名称或分类搜索"
             search.delegate = self
             container.addSubview(search)
+            search.frame.origin.y = 72
+            for n in 0..<3 {
+                let shortcut = NSButton(title:"",target:self,action:#selector(pick(_:)))
+                shortcut.frame = NSRect(x:CGFloat(n*134),y:36,width:130,height:28)
+                shortcut.tag = n
+                shortcut.bezelStyle = .rounded
+                shortcut.keyEquivalent = String(n+1)
+                shortcut.keyEquivalentModifierMask = [.command]
+                shortcuts.append(shortcut)
+                container.addSubview(shortcut)
+            }
         }
         rebuild()
     }
@@ -79,6 +95,11 @@ func readSite() throws -> (Site,String) {
         return accounts[indices[n]]
     }
     func controlTextDidChange(_ obj:Notification) { rebuild() }
+    @objc private func pick(_ sender:NSButton) {
+        guard indices.indices.contains(sender.tag) else { return }
+        menu.selectItem(at:sender.tag + 1)
+        changed(menu)
+    }
     @objc private func changed(_ sender:NSPopUpButton) { button.isEnabled = selection != nil }
     private func rebuild() {
         menu.removeAllItems()
@@ -92,12 +113,21 @@ func readSite() throws -> (Site,String) {
             menu.addItem(withTitle:"\(n+1). \(mark)\(item.login)  ·  \(item.name)  [\(item.category)]")
         }
         menu.selectItem(at:0)
+        for (n,shortcut) in shortcuts.enumerated() {
+            shortcut.isHidden = !indices.indices.contains(n)
+            shortcut.isEnabled = !shortcut.isHidden
+            if shortcut.isHidden { continue }
+            let item = accounts[indices[n]]
+            let label = item.login.isEmpty ? item.name : item.login
+            shortcut.title = "⌘" + String(n+1) + " " + String(label.prefix(10)) + (label.count > 10 ? "…" : "")
+            shortcut.toolTip = item.name + " · " + label + " · " + item.category
+        }
         menu.isEnabled = !indices.isEmpty
         button.isEnabled = selection != nil
     }
 }
 
-@MainActor func request(_ site: Site) throws -> [String:String] {
+@MainActor func request(_ site: Site, mode:FillMode) throws -> [String:String] {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     app.activate(ignoringOtherApps:true)
@@ -129,7 +159,7 @@ func readSite() throws -> (Site,String) {
     let bytes = try Disk.read(path)
     let salt = try Box.getSalt(bytes)
     let ask = NSAlert()
-    ask.messageText = "KongPass · " + slot.name
+    ask.messageText = mode.title + " · " + slot.name
     ask.informativeText = site.origin + "\n请核对网址。主密码仅用于本机解锁。"
     let input = NSSecureTextField(frame:NSRect(x:0,y:0,width:340,height:28))
     input.placeholderString = "保险箱主密码"
@@ -146,17 +176,17 @@ func readSite() throws -> (Site,String) {
     }
     input.stringValue = ""
     guard start.duration(to:.now) < .seconds(60) else { throw Failure.invalid }
-    let matches = try site.fillChoices(key.open(bytes))
+    let matches = try mode.candidates(key.open(bytes),site:site)
     guard start.duration(to:.now) < .seconds(60) else { throw Failure.invalid }
     let prompt = NSAlert()
-    prompt.messageText = slot.name + " · " + site.origin
+    prompt.messageText = mode.title + " · " + site.origin
     if matches.isEmpty {
         prompt.informativeText = "没有匹配的登录账户。请在 KongPass 的网站字段填写此 HTTPS 站点。"
         prompt.runModal()
         return ["status":"empty"]
     }
-    prompt.informativeText = "匹配到 \(matches.count) 个账户，置顶、收藏优先。核对网站后选择账户，填写后不会自动提交。"
-    prompt.addButton(withTitle:"填写")
+    prompt.informativeText = slot.name + " · " + (mode == .password ? "请核对上一步的用户名。 " : "") + "匹配到 \(matches.count) 个账户，置顶、收藏优先。核对网站后选择账户，填写后不会自动提交。"
+    prompt.addButton(withTitle:mode.title)
     prompt.addButton(withTitle:"取消")
     let picker = AccountPicker(matches,prompt.buttons[0])
     prompt.accessoryView = picker.container
@@ -164,7 +194,7 @@ func readSite() throws -> (Site,String) {
     guard prompt.runModal() == .alertFirstButtonReturn,
           start.duration(to:.now) < .seconds(60), authorized(),
           try Disk.read(path) == bytes, let selection = picker.selection, site.accepts(selection) else { throw Failure.invalid }
-    return ["status":"ok","origin":site.origin,"login":selection.login,"password":selection.password]
+    return try mode.response(selection,site:site)
 }
 
 @main struct NativeBridge {
@@ -172,8 +202,8 @@ func readSite() throws -> (Site,String) {
 guard authorized() else { exit(1) }
 let (site,action) = try readSite()
 let response: [String:String]
-if action == "fill" {
-    response = (try? request(site)) ?? ["status":"locked"]
+if let mode = FillMode(rawValue:action) {
+    response = (try? request(site,mode:mode)) ?? ["status":"locked"]
 } else {
     guard let task = WebAction(origin:site.origin,action:action) else { exit(1) }
     let link = try task.stage()
