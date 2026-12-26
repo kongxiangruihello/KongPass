@@ -19,6 +19,23 @@ import VaultCore
             return true
         } catch { self.error = "本机整改设置未保存，请检查容量。"; return false }
     }
+    private var sampled:UUID?
+    private var resampleAt = Date.distantPast
+    func setHistory(_ enabled:Bool) {
+        var next = review
+        next.history = enabled ? [] : nil
+        next.sample(audit)
+        if updateReview(next) { sampled = nil }
+    }
+    private func sampleIfNeeded() {
+        guard box != nil, review.history != nil, !reviewUnavailable, !busy, !syncing, !updating,
+              sampled != catalog.revision || Date() >= resampleAt else { return }
+        var next = review
+        next.sample(audit)
+        sampled = catalog.revision
+        resampleAt = Calendar.current.dateInterval(of:.day,for:Date())?.end ?? Date().addingTimeInterval(3600)
+        if next.history != review.history { updateReview(next) }
+    }
     func markImportant(_ id:UUID) {
         tick()
         guard catalog.item(id)?.info.type == .login else { return }
@@ -227,6 +244,7 @@ import VaultCore
         }
         if box != nil && Privacy.expired(last:last,now:ProcessInfo.processInfo.systemUptime,minutes:idleMinutes) { lock() }
         if box != nil, let next = catalog.nextReview, next <= Date() { catalog = Catalog(items,reusing:catalog) }
+        sampleIfNeeded()
     }
     private var drag: (token:String, ids:Set<UUID>, deadline:TimeInterval)?
     func beginDrag(_ id:UUID, selection:Set<UUID> = []) -> NSItemProvider {
@@ -414,6 +432,7 @@ import VaultCore
                     } catch { self.error = "无法核对上次保存。请导出备份，检查磁盘空间和权限后重新解锁。" }
                 }
                 busy = false
+                sampleIfNeeded()
                 scheduledBackup()
                 if source != nil { message("已恢复 \(records.items.count) 条记录") }
             } catch {
@@ -512,6 +531,7 @@ import VaultCore
             catch { message("已保存，但旧版本清理未完成。") }
             self.snapshot = data
             catalog = Catalog(list,reusing:catalog)
+            sampleIfNeeded()
             return true
         } catch {
             if (error as? Failure) == .changed {
@@ -651,7 +671,7 @@ import VaultCore
         let same = previous?.device == plan.device && previous?.enabled == true
         resetChecks()
         syncing = true
-        defer { syncing = false }
+        defer { syncing = false; sampleIfNeeded() }
         let token = generation
         let local = file
         let root = base

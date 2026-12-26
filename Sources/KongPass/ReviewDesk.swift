@@ -195,6 +195,7 @@ private struct ReviewRules:View {
     @State private var draft = ReviewPlan()
     @State private var confirm = false
     private func apply() {
+        draft.history = s.review.history
         if !draft.track { draft.visits.removeAll() }
         if s.review.minimum != draft.minimum || s.review.ageDays != draft.ageDays { draft.baseline.removeAll() }
         if s.updateReview(draft) { saved() }

@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct AuditDashboard: View {
     let audit: Audit
     let filter: (String) -> Void
+    let security: () -> Void
     @State private var status = ""
     @Environment(\.colorScheme) private var scheme
     private func export() {
@@ -60,6 +61,14 @@ struct AuditDashboard: View {
                 }
             }.frame(maxWidth:.infinity,alignment:.leading).padding(16)
                 .foregroundStyle(.white).background(Ink.cover,in:RoundedRectangle(cornerRadius:14))
+            Button(action:security) {
+                HStack {
+                    Label("风险趋势与整改",systemImage:"chart.xyaxis.line")
+                    Spacer()
+                    Text("\(audit.total - audit.passed) 个弱密码或复用账户").font(.caption)
+                    Image(systemName:"chevron.right")
+                }.padding(12).paperPanel(10).contentShape(Rectangle())
+            }.buttonStyle(DeskButton())
             Text("各项占登录账户总数的比例 · 同一账户可计入多项").font(.caption).foregroundStyle(.secondary)
             VStack(spacing:0) {
                 row("待检查账户","risk",audit.flagged.count,"checkmark.shield",.orange)

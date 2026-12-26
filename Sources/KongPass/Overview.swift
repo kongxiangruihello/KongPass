@@ -2,6 +2,7 @@ import SwiftUI
 import VaultCore
 
 struct Overview: View {
+    let security: () -> Void
     let name: String
     let catalog: Catalog
     let recent: [UUID]
@@ -71,7 +72,7 @@ struct Overview: View {
                     metric("含附件","paperclip",catalog.counts["files",default:0],"files",.indigo)
                 }
         case .security:
-                AuditDashboard(audit:audit,filter:filter)
+                AuditDashboard(audit:audit,filter:filter,security:security)
         case .storage:
                 VStack(alignment:.leading,spacing:8) {
                     HStack {

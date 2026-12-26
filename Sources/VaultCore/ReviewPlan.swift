@@ -7,6 +7,7 @@ public struct ReviewPlan: Codable, Equatable {
     public var baseline = Set<UUID>()
     public var visits = [UUID:Date]()
     public var track = false
+    public var history:[SecuritySample]?
     public var idleDays = 180
     public var ageDays = 365
     public var minimum = 15
@@ -22,7 +23,7 @@ public struct ReviewPlan: Codable, Equatable {
     }
     public var valid:Bool {
         (15...40).contains(minimum) && [30,90,180,365].contains(idleDays) &&
-            [90,180,365,730].contains(ageDays) && (track || visits.isEmpty)
+            [90,180,365,730].contains(ageDays) && (track || visits.isEmpty) && historyValid
     }
 }
 
