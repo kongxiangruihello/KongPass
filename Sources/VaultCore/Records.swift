@@ -43,6 +43,7 @@ public struct Extra: Codable, Equatable, Identifiable {
     }
 }
 public struct RecordData: Codable, Equatable {
+    public var sortRank: Int?
     public var pinned: Bool?
     public var expiresOn: Date?
     public var advanceDays: Int?

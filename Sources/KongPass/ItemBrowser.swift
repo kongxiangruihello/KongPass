@@ -6,6 +6,17 @@ struct ItemBrowser: View {
     let rows: [Item]
     let query: String
     @Binding var selection: UUID?
+    @Binding var marked: Set<UUID>
+    private var listSelection: Binding<Set<UUID>> {
+        Binding(get:{
+            if marked.count > 1 { return marked }
+            if let selection { return [selection] }
+            return []
+        },set:{ ids in
+            marked = ids
+            selection = ids.count == 1 ? ids.first : nil
+        })
+    }
     let cards: Bool
     let timeline: String?
     let edit: (Item) -> Void
@@ -20,7 +31,7 @@ struct ItemBrowser: View {
         s.copy(password ? current.password : current.login)
     }
     @ViewBuilder private func actions(_ item: Item) -> some View {
-        Button("查看详情",systemImage:"sidebar.right") { selection = item.id }
+        Button("查看详情",systemImage:"sidebar.right") { marked.removeAll(); selection = item.id }
         Button(item.isPinned ? "取消置顶" : "置顶",systemImage:item.isPinned ? "pin.slash" : "pin") { s.togglePin(item.id) }
         Button("编辑…",systemImage:"pencil") { edit(item) }
         Button(item.star ? "取消收藏" : "收藏",systemImage:item.star ? "star.slash" : "star") { favorite(item) }
@@ -40,23 +51,12 @@ struct ItemBrowser: View {
         if s.audit.flagged.contains(item.id) { Image(systemName:"exclamationmark.triangle").foregroundStyle(.orange).help("请查看安全提示") }
         if item.star { Image(systemName:"star.fill").foregroundStyle(.orange).help("收藏") }
     }
-    private func emphasized(_ value:String) -> Text {
-        guard !query.isEmpty else { return Text(verbatim:value) }
-        var label = AttributedString(value)
-        for part in query.split(whereSeparator:{ $0.isWhitespace }).prefix(6) {
-            let token = part.split(separator:":",maxSplits:1).last.map(String.init) ?? ""
-            if !token.isEmpty, let range = label.range(of:token,options:[.caseInsensitive,.diacriticInsensitive,.widthInsensitive]) {
-                label[range].backgroundColor = Color.yellow.opacity(scheme == .dark ? 0.28 : 0.42)
-                label[range].underlineStyle = Text.LineStyle(pattern:.solid)
-            }
-        }
-        return Text(label)
-    }
     private func title(_ item: Item) -> some View {
         VStack(alignment:.leading,spacing:4) {
-            emphasized(item.name).font(.headline)
-            emphasized(item.login.isEmpty ? item.info.type.title + " · " + item.category : item.login)
+            HitLabel(value:item.name,query:query).font(.headline)
+            HitLabel(value:item.login.isEmpty ? item.info.type.title + " · " + item.category : item.login,query:query)
                 .font(.callout).foregroundStyle(.secondary)
+            if let rank = item.info.sortRank { Text("序号 \(rank)").font(.caption).foregroundStyle(.secondary) }
             if let timeline, let date = timeline == "added" ? item.info.addedAt : item.info.modifiedAt {
                 Text(date,format:.dateTime.year().month().day().hour().minute()).font(.caption).foregroundStyle(.teal)
             }
@@ -98,7 +98,7 @@ struct ItemBrowser: View {
                 }
             } else {
                 ScrollViewReader { proxy in
-                List(rows,selection:$selection) { item in
+                List(rows,selection:listSelection) { item in
                     HStack {
                         SiteBadge(item:item,side:36)
                         title(item)
@@ -106,7 +106,9 @@ struct ItemBrowser: View {
                         flags(item)
                     }.padding(.vertical,8).contentShape(Rectangle()).tag(item.id)
                     .contextMenu { actions(item) }
-        .onDrag { s.beginDrag(item.id) } preview: { Label("移动项目",systemImage:"folder").padding(8) }
+                    .onDrag { s.beginDrag(item.id,selection:marked) } preview: {
+                        Label("移动项目",systemImage:"folder").padding(8)
+                    }
                 }.onChange(of:selection,initial:true) { _,id in if let id { proxy.scrollTo(id) } }
                 }
             }

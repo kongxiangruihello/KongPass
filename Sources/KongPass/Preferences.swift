@@ -35,6 +35,11 @@ struct Preferences: View {
                 }
             } header: { Label("自动保护",systemImage:"timer") }
             footer: { Text("锁定时立即清理本应用复制的内容。之后复制的其他内容会保留。") }
+            Section {
+                Toggle("记住本次解锁的搜索",isOn:$s.keepSearches)
+                Button("清空最近搜索") { s.clearSearches() }.disabled(s.searches.entries.isEmpty)
+            } header: { Label("搜索隐私",systemImage:"magnifyingglass") }
+            footer: { Text("默认关闭。仅在内存中保留最近 8 条确认过的搜索词，关闭或锁定即清空。") }
             BrowserSettings()
             Section {
                 Picker("全局快速访问",selection:Binding(get:{ shortcut },set:{ n in

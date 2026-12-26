@@ -111,6 +111,7 @@ struct Overview: View {
 }
 
 struct SearchHeader: View {
+    @ObservedObject var s:Store
     @Binding var order: AccountOrder
     @State private var hints = false
     @Binding var text: String
@@ -125,7 +126,7 @@ struct SearchHeader: View {
             HStack(spacing:6) {
                 Button("搜索",systemImage:"magnifyingglass") { focused = true }
                     .buttonStyle(.plain).labelStyle(.iconOnly).keyboardShortcut("f")
-                TextField("名称、账号、标签",text:$text).textFieldStyle(.plain).focused($focused)
+                TextField("名称、拼音、标签",text:$text).textFieldStyle(.plain).focused($focused)
                     .onSubmit { navigate(0); focused = false }
                     .onKeyPress(.downArrow) { navigate(1); return .handled }
                     .onKeyPress(.upArrow) { navigate(-1); return .handled }
@@ -133,16 +134,8 @@ struct SearchHeader: View {
                     .help("↑ ↓ 浏览结果，回车查看，Esc 清空")
                 Button("搜索语法",systemImage:"line.3.horizontal.decrease.circle") { hints = true }
                     .buttonStyle(.plain).labelStyle(.iconOnly)
-                    .popover(isPresented:$hints) {
-                        VStack(alignment:.leading,spacing:9) {
-                            Text("高级搜索 · 可用空格组合").bold()
-                            Text("name:名称   user:用户名   site:网站")
-                            Text("tag:标签   category:分类")
-                            Text("is:pin 置顶   is:star 收藏   has:file 附件   has:otp 验证码")
-                            Text("has:expiry 已设到期日期")
-                            Button("试用组合筛选") { text = "is:star has:file"; hints = false }
-                        }.padding(16)
-                    }
+                    .popover(isPresented:$hints) { QueryOptions(text:$text) }
+                SearchHistoryMenu(s:s,text:$text)
                 if !text.isEmpty {
                     Button("清空",systemImage:"xmark.circle.fill") { text = ""; focused = true }
                         .buttonStyle(.plain).labelStyle(.iconOnly)
@@ -158,7 +151,7 @@ struct SearchHeader: View {
                 if timeline {
                     Text("最新 50 项").foregroundStyle(.secondary).help("按时间倒序，仅含有日期的项目")
                 } else {
-                Menu(favorites ? "收藏优先" : order.rawValue) {
+                Menu(order.rawValue) {
                     Picker("排序",selection:$order) {
                         ForEach(AccountOrder.allCases,id:\.self) { mode in Text(mode.rawValue).tag(mode) }
                     }

@@ -51,6 +51,18 @@ import VaultCore
     @Published var generatorOpen = false
     @Published var requested: UUID?
     @Published var shortcutReady = false
+    @Published private(set) var searches = SessionQueries()
+    @Published var keepSearches = UserDefaults.standard.bool(forKey:"sessionQueries") {
+        didSet {
+            UserDefaults.standard.set(keepSearches,forKey:"sessionQueries")
+            if !keepSearches { clearSearches() }
+        }
+    }
+    func clearSearches() { searches = SessionQueries() }
+    func rememberQuery(_ query:String) {
+        guard box != nil, keepSearches else { return }
+        searches.record(query)
+    }
     private struct SearchKey: Equatable {
         let query: String
         let filter: String?
@@ -59,10 +71,17 @@ import VaultCore
         let recent: [UUID]
     }
     private var latest: (SearchKey,BrowserResults)?
-    @Published private(set) var catalog = Catalog([]) { didSet { latest = nil } }
+    @Published private(set) var catalog = Catalog([]) { didSet { latest = nil; drag = nil } }
     func browserResults(_ query:String, filter:String?, favorites:Bool, order:AccountOrder) -> BrowserResults {
         let key = SearchKey(query:query,filter:filter,favorites:favorites,order:order,recent:filter == "recent" ? recent.ids : [])
         if let latest, latest.0 == key { return latest.1 }
+        if let latest, latest.0.filter == key.filter, latest.0.order == order,
+           latest.0.favorites == favorites, latest.0.recent == key.recent,
+           let subset = catalog.narrowed(from:latest.1.rows,previous:latest.0.query,query:query) {
+            let result = BrowserResults(subset)
+            self.latest = (key,result)
+            return result
+        }
         let matches = catalog.results(query,filter:filter,favorites:favorites,recent:key.recent)
         let dated = filter == "added" || filter == "modified"
         let result = BrowserResults(dated ? matches : order.sorted(matches,favorites:favorites))
@@ -139,10 +158,10 @@ import VaultCore
         if box != nil && Privacy.expired(last:last,now:ProcessInfo.processInfo.systemUptime,minutes:idleMinutes) { lock() }
         if box != nil, let next = catalog.nextReview, next <= Date() { catalog = Catalog(items,reusing:catalog) }
     }
-    private var drag: (token:String, id:UUID, deadline:TimeInterval)?
-    func beginDrag(_ id:UUID) -> NSItemProvider {
+    private var drag: (token:String, ids:Set<UUID>, deadline:TimeInterval)?
+    func beginDrag(_ id:UUID, selection:Set<UUID> = []) -> NSItemProvider {
         let token = UUID().uuidString
-        drag = (token,id,ProcessInfo.processInfo.systemUptime + 30)
+        drag = (token,selection.contains(id) ? selection : [id],ProcessInfo.processInfo.systemUptime + 30)
         return NSItemProvider(object:token as NSString)
     }
     func moveDragged(_ tokens:[String], to category:String) -> Bool {
@@ -151,12 +170,10 @@ import VaultCore
         drag = nil
         guard pending.deadline >= ProcessInfo.processInfo.systemUptime, box != nil,
               !busy, !syncing, !updating, catalog.categories.contains(category),
-              let index = items.firstIndex(where:{ $0.id == pending.id }),
-              items[index].category != category else { return false }
-        var next = items
-        next[index].category = category
-        guard save(next) else { return false }
-        message("已移入所选分类")
+              let next = try? BulkEdit.category(category).apply(items,ids:pending.ids) else { return false }
+        let count = items.filter { pending.ids.contains($0.id) && $0.category != category }.count
+        guard count > 0, save(next) else { return false }
+        message("已移动 \(count) 项")
         return true
     }
     func styleKey(_ name:String) -> String {
@@ -174,6 +191,7 @@ import VaultCore
         box = nil
         snapshot = nil
         recent = RecentAccounts()
+        clearSearches()
         browserTask = nil
         generatorOpen = false
         requested = nil

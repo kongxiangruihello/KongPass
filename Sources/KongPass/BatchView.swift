@@ -11,6 +11,7 @@ private enum Operation: String, CaseIterable {
 struct BatchView: View {
     @ObservedObject var s: Store
     let rows: [Item]
+    let preselected: Set<UUID>
     @Environment(\.dismiss) private var dismiss
     @State private var choice = Operation.category
     @State private var ids = Set<UUID>()
@@ -131,7 +132,7 @@ struct BatchView: View {
                 Button("核对并执行…") { confirm = true }.buttonStyle(.borderedProminent).disabled(!ready)
             }
         }.padding(22).frame(width:660,height:510).disabled(working).interactiveDismissDisabled(working)
-        .onAppear { targets = VaultSlot.list().filter { $0.exists && $0.id != s.slot.id } }
+        .onAppear { ids = preselected.intersection(rows.map(\.id)); targets = VaultSlot.list().filter { $0.exists && $0.id != s.slot.id } }
         .onChange(of:destination) { _,_ in password = "" }
         .onChange(of:choice) { _,_ in password = ""; value = "" }
         .alert("确认\(choice.rawValue)？",isPresented:$confirm) {

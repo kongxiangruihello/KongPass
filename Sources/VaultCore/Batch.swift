@@ -65,6 +65,7 @@ public struct TransferPlan {
 }
 
 public enum AccountOrder: String, CaseIterable {
+    case custom = "自定义顺序", newest = "添加时间", updated = "修改时间"
     case name = "名称升序", descending = "名称降序", user = "用户名", site = "网站", category = "分类"
     public func sorted(_ items:[Item], favorites:Bool) -> [Item] {
         if self == .name { return items }
@@ -79,6 +80,15 @@ public enum AccountOrder: String, CaseIterable {
         return items.sorted { a,b in
             if a.isPinned != b.isPinned { return a.isPinned }
             if favorites && a.star != b.star { return a.star }
+            if self == .custom {
+                let left = a.info.sortRank ?? Int.max, right = b.info.sortRank ?? Int.max
+                if left != right { return left < right }
+            }
+            if self == .newest || self == .updated {
+                let left = self == .newest ? a.info.addedAt : a.info.modifiedAt
+                let right = self == .newest ? b.info.addedAt : b.info.modifiedAt
+                if left != right { return (left ?? .distantPast) > (right ?? .distantPast) }
+            }
             let order = value(a).localizedStandardCompare(value(b))
             if order == .orderedSame { return a.name.localizedStandardCompare(b.name) == .orderedAscending }
             return self == .descending ? order == .orderedDescending : order == .orderedAscending
@@ -91,12 +101,13 @@ public struct SearchTerm {
     public let value: String
     public init?(_ raw: String) {
         let parts = raw.split(separator:":",maxSplits:1)
-        guard parts.count == 2, ["user","tag","site","name","category","has","is"].contains(String(parts[0])) else { return nil }
+        guard parts.count == 2, ["user","tag","site","name","category","has","is","type"].contains(String(parts[0])) else { return nil }
         kind = String(parts[0]); value = String(parts[1])
     }
     public func accepts(_ i:Item) -> Bool {
         func matches(_ s:String) -> Bool { s.localizedStandardContains(value) }
         switch kind {
+        case "type": return value == i.info.type.rawValue || value == i.info.type.title
         case "user": return matches(i.login)
         case "site": return matches(i.site) || (i.info.otherSites ?? []).contains(where:matches)
         case "tag": return i.info.tags.contains(where:matches)

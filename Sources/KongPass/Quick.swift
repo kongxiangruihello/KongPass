@@ -140,15 +140,18 @@ struct Quick: View {
     @State private var query = ""
     @FocusState private var focused: Bool
     @State private var selected: UUID?
+    @State private var options = false
     private func inspect(_ id:UUID) {
         s.tick()
         guard s.box != nil, s.catalog.item(id) != nil else { return }
+        s.rememberQuery(query)
         s.requested = id
         open(id:"vault")
         dismiss(id:"quick")
     }
     func copy(_ value: String, _ id: UUID) {
         s.visit(id)
+        s.rememberQuery(query)
         s.copy(value)
         dismiss(id:"quick")
         NSApp.hide(nil)
@@ -165,7 +168,7 @@ struct Quick: View {
             } else {
                 HStack {
                     Image(systemName:"magnifyingglass")
-                    TextField("搜索项目，↑ ↓ 选择，回车复制密码",text:$query)
+                    TextField("搜索名称、拼音、用户名或标签",text:$query)
                         .textFieldStyle(.plain).focused($focused)
                         .onKeyPress(.upArrow) { selected = hits.step(current?.id,direction:-1); return .handled }
                         .onKeyPress(.downArrow) { selected = hits.step(current?.id,direction:1); return .handled }
@@ -173,8 +176,18 @@ struct Quick: View {
                             guard let i = current else { return }
                             if i.password.isEmpty { inspect(i.id) } else { copy(i.password,i.id) }
                         }
+                    SearchHistoryMenu(s:s,text:$query)
+                    Button("组合筛选",systemImage:"line.3.horizontal.decrease.circle") { options = true }
+                        .labelStyle(.iconOnly).popover(isPresented:$options) { QueryOptions(text:$query) }
                     Button("锁定",systemImage:"lock") { s.lock() }.labelStyle(.iconOnly)
-                }.font(.title3)
+                }.font(.title2).padding(12).background(Color.teal.opacity(0.09),in:RoundedRectangle(cornerRadius:14))
+                HStack {
+                    Text(verbatim:s.slot.name).lineLimit(1)
+                    Spacer()
+                    Text("↑ ↓ 选择　回车复制密码")
+                    Button("⌘O 查看") { if let current { inspect(current.id) } }
+                        .keyboardShortcut("o").disabled(current == nil)
+                }.font(.caption).foregroundStyle(.secondary)
                 Divider()
                 ScrollViewReader { proxy in
                 ScrollView {
@@ -183,8 +196,8 @@ struct Quick: View {
                             HStack {
                                 SiteBadge(item:i,side:34)
                                 VStack(alignment:.leading) {
-                                    Text(verbatim:i.name).font(.headline)
-                                    Text(verbatim:i.login.isEmpty ? i.info.type.title : i.login).foregroundStyle(.secondary)
+                                    HitLabel(value:i.name,query:query).font(.headline)
+                                    HitLabel(value:i.login.isEmpty ? i.info.type.title : i.login,query:query).foregroundStyle(.secondary)
                                 }.lineLimit(1)
                                 Spacer()
                                 if !i.login.isEmpty { Button("用户名") { copy(i.login,i.id) } }
@@ -201,7 +214,9 @@ struct Quick: View {
                 }.onChange(of:current?.id) { _,id in if let id { proxy.scrollTo(id) } }
                 }
             }
-        }.padding(20).frame(width:540,height:360)
+        }.padding(20).frame(width:620,height:420)
+        .background(.regularMaterial)
+        .onDisappear { query = ""; selected = nil; options = false }
         .onChange(of:query) { selected = nil }
         .onAppear { query = ""; selected = nil; focused = true }
         .onChange(of:s.generation) { query = ""; selected = nil }

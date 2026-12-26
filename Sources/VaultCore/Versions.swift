@@ -80,6 +80,7 @@ public struct VersionDiff {
         if !a.password.utf8.elementsEqual(b.password.utf8) { names.append("密码") }
         if a.site != b.site || a.info.otherSites != b.info.otherSites { names.append("网站") }
         if a.category != b.category || a.info.tags != b.info.tags { names.append("分类或标签") }
+        if a.info.sortRank != b.info.sortRank { names.append("自定义顺序") }
         if a.star != b.star || a.isPinned != b.isPinned { names.append("收藏或置顶") }
         if a.info.seed != b.info.seed { names.append("验证码") }
         if a.info.files != b.info.files { names.append("附件") }

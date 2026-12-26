@@ -251,6 +251,14 @@ struct Editor: View {
                 FileEditor(item:$item)
                 Section("整理") {
                     HStack {
+                        TextField("自定义序号",text:Binding(get:{ item.info.sortRank.map(String.init) ?? "" },set:{ raw in
+                            if raw.isEmpty { item.info.sortRank = nil }
+                            else if let n = Int(raw), (1...99999).contains(n) { item.info.sortRank = n }
+                        }),prompt:Text("1 至 99999"))
+                        Button("清除") { item.info.sortRank = nil }.disabled(item.info.sortRank == nil)
+                    }
+                    Text("选择自定义顺序后，小号在前，空白排在同组最后。").font(.caption).foregroundStyle(.secondary)
+                    HStack {
                         TextField("分类",text:$item.category)
                         Menu("选择") {
                             ForEach(categories,id:\.self) { c in Button(c) { item.category = c } }

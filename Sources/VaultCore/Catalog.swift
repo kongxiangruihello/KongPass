@@ -2,6 +2,7 @@ import Foundation
 
 /// Only constructed for an unlocked session. Offsets refer to this immutable snapshot.
 public struct Catalog {
+    public let revision = UUID()
     public let items: [Item]
     public let audit: Audit
     public let categories: [String]
@@ -9,6 +10,11 @@ public struct Catalog {
     public let fileBytes: Int
     public let counts: [String:Int]
     private let text: [NSString]
+    private let phonetics: [String]
+    func contains(_ word:String,at n:Int) -> Bool {
+        if text[n].range(of:word,options:.literal).location != NSNotFound { return true }
+        return word.utf8.count >= 2 && !phonetics[n].isEmpty && phonetics[n].contains(word)
+    }
     let homePins, homeStars: [UUID]
     private let favoritesOnly: [Int]
     private let duplicateGroups: [AccountKey:[UUID]]
@@ -42,7 +48,7 @@ public struct Catalog {
     }
     private let alphabetical: [Int]
     private let pinned: [Int]
-    private let byID: [UUID:Int]
+    let byID: [UUID:Int]
 
     private static func fold(_ s: String) -> String {
         s.folding(options:[.caseInsensitive,.diacriticInsensitive,.widthInsensitive],locale:Locale.current)
@@ -61,6 +67,9 @@ public struct Catalog {
         var tally = ["*":list.count]
         var lookup = [UUID:Int]()
         var fields = [NSString]()
+        var spellings = [String]()
+        var transliterations = [String:String]()
+        spellings.reserveCapacity(list.count)
         var first = [AccountKey:UUID]()
         var matches = [AccountKey:[UUID]]()
         lookup.reserveCapacity(list.count)
@@ -71,6 +80,11 @@ public struct Catalog {
         fields.reserveCapacity(list.count)
         for (n,i) in list.enumerated() {
             lookup[i.id] = n
+            if let previous, let prior = previous.byID[i.id], previous.items[prior].name == i.name {
+                spellings.append(previous.phonetics[prior])
+            } else {
+                spellings.append(NameSearch.keys(i.name,cache:&transliterations))
+            }
             if i.isPinned { tally["pins",default:0] += 1 }
             if let start = i.alertStart {
                 if start <= now { deadlines.insert(i.id) }
@@ -131,6 +145,7 @@ public struct Catalog {
         categories = groups.sorted()
         tags = labels.sorted()
         text = fields
+        phonetics = spellings
         counts = tally
         let sorted: [Int]
         if stableOrder, let previous {
@@ -184,7 +199,9 @@ public struct Catalog {
         let tokens = Self.fold(query).precomposedStringWithCanonicalMapping.split(whereSeparator: { $0.isWhitespace })
             .map(String.init).sorted { $0.utf8.count > $1.utf8.count }
         let scoped = tokens.compactMap(SearchTerm.init)
-        let words = scoped.isEmpty ? tokens : tokens.filter { SearchTerm($0) == nil }
+        let literal = scoped.isEmpty ? tokens : tokens.filter { SearchTerm($0) == nil }
+        let fuzzy = literal.filter { $0.hasPrefix("~") && $0.count >= 3 }.map { String($0.dropFirst()) }
+        let words = fuzzy.isEmpty ? literal : literal.filter { !$0.hasPrefix("~") || $0.count < 3 }
         let order: [Int]
         if filter == "recent" { order = recent.compactMap { byID[$0] } }
         else if filter == "added" { order = added }
@@ -197,7 +214,8 @@ public struct Catalog {
         if tokens.isEmpty && (all || timeline) { output.reserveCapacity(min(order.count,limit)) }
         for n in order {
             if !all && !timeline && !accepts(items[n],filter:filter) { continue }
-            if !words.isEmpty && !words.allSatisfy({ text[n].range(of:$0,options:.literal).location != NSNotFound }) { continue }
+            if !words.isEmpty && !words.allSatisfy({ contains($0,at:n) }) { continue }
+            if !fuzzy.isEmpty && !fuzzy.allSatisfy({ NameSearch.fuzzy($0,in:items[n].name) }) { continue }
             if !scoped.isEmpty && !scoped.allSatisfy({ $0.accepts(items[n]) }) { continue }
             output.append(items[n])
             if output.count >= limit { break }

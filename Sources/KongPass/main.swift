@@ -38,7 +38,7 @@ struct KongPass: App {
         }
         Window("快速访问",id:"quick") {
             Quick(s:store)
-        }.windowResizability(.contentSize).defaultPosition(.center).windowLevel(.floating)
+        }.windowStyle(.hiddenTitleBar).windowResizability(.contentSize).defaultPosition(.center).windowLevel(.floating)
         MenuBarExtra("KongPass",systemImage:"lock.shield") { Tray(s:store) }.menuBarExtraStyle(.window)
         Settings { Preferences(s: store, updates: updates) }
     }
@@ -152,7 +152,7 @@ struct Gate: View {
                 }.buttonStyle(.link)
             }
             if s.busy { ProgressView().controlSize(.small) }
-            Text("2.1.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("2.2.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:316).padding(26)
                 .background(.regularMaterial,in:RoundedRectangle(cornerRadius:24))
                 .overlay(RoundedRectangle(cornerRadius:24).strokeBorder(Color.teal.opacity(0.2)))
@@ -188,7 +188,8 @@ struct LibraryView: View {
     @State private var sourceCategory = ""
     @State private var pickingBackup = false
     @State private var batch = false
-    @State private var order = AccountOrder.name
+    @AppStorage("libraryOrder") private var order = AccountOrder.name
+    @State private var marked = Set<UUID>()
     @State private var recovering = false
     @State private var syncSheet = false
     @State private var webDraft: Item?
@@ -273,11 +274,21 @@ struct LibraryView: View {
             }.navigationSplitViewColumnWidth(min: 184, ideal: 216, max: 340)
         } content: {
             VStack(spacing:0) {
-            SearchHeader(order:$order,text:$query,favorites:$favoritesFirst,cards:$cards,count:rows.count,timeline:timeline) { step in
+            SearchHeader(s:s,order:$order,text:$query,favorites:$favoritesFirst,cards:$cards,count:rows.count,timeline:timeline) { step in
+                if step == 0 && !rows.isEmpty { s.rememberQuery(query) }
+                marked.removeAll()
                 selected = step == 0 ? (results.selected(selected)?.id ?? rows.first?.id) : results.step(selected,direction:step)
             }
             Divider()
-            ItemBrowser(s:s,rows:rows,query:query,selection:$selected,cards:cards,timeline:timeline ? filter : nil,edit:{ draft = $0 },favorite:{ item in
+            if marked.count > 1 {
+                HStack {
+                    Text("已选 \(marked.count) 项").font(.callout)
+                    Spacer()
+                    Button("批量整理") { batch = true }
+                    Button("取消") { marked.removeAll(); selected = nil }
+                }.controlSize(.small).padding(8)
+            }
+            ItemBrowser(s:s,rows:rows,query:query,selection:$selected,marked:$marked,cards:cards,timeline:timeline ? filter : nil,edit:{ draft = $0 },favorite:{ item in
                 var changed = item
                 changed.star.toggle()
                 _ = update(changed)
@@ -313,7 +324,7 @@ struct LibraryView: View {
                 create(Kind.allCases.first { filter == "k:" + $0.rawValue } ?? .login)
             }
             .keyboardShortcut("n").help("新建当前类型，点箭头选择其他类型")
-            Button("保险箱概览",systemImage:"house") { selected = nil; filter = "*"; query = "" }
+            Button("保险箱概览",systemImage:"house") { marked.removeAll(); selected = nil; filter = "*"; query = "" }
                 .keyboardShortcut("0").help("返回保险箱概览 ⌘0")
             Button("锁定",systemImage:"lock.fill") { s.lock() }.help("锁定 ⌘L")
         }
@@ -322,7 +333,7 @@ struct LibraryView: View {
         }
         .onChange(of:s.requested,initial:true) {
             if let id = s.requested {
-                filter = "*"; query = ""; selected = id; s.requested = nil
+                marked.removeAll(); filter = "*"; query = ""; selected = id; s.requested = nil
             }
         }
         .onChange(of:selected) { _,id in if let id, filter != "recent" { s.visit(id) } }
@@ -344,7 +355,13 @@ struct LibraryView: View {
                 filter = "*"; query = ""; selected = id; pickingBackup = false
             }
         }
-        .sheet(isPresented:$batch) { BatchView(s:s,rows:rows) }
+        .onChange(of:term) { marked.removeAll() }
+        .onChange(of:filter) { marked.removeAll() }
+        .onChange(of:cards) { marked.removeAll() }
+        .onChange(of:s.catalog.revision) { marked.removeAll() }
+        .sheet(isPresented:$batch) {
+            BatchView(s:s,rows:rows,preselected:marked.count > 1 ? marked : [])
+        }
         .sheet(isPresented:$recovering) {
             RecoveryView(s:s) { id in
                 filter = "*"; query = ""; selected = id; recovering = false
