@@ -1,11 +1,12 @@
 importScripts('form.js');
 const messages = {
+  expired:'验证码即将失效，请稍后重新点击', privacy:'投影隐私模式已开启，请先在孔钥退出', coded:'已填写动态验证码，请核对后自行提交',
   named:'已填写用户名，请自行继续。密码页请再次点击孔钥', opened:'请在孔钥中确认操作', page:'请在当前 HTTPS 登录页重新点击', form:'请显示一个完整的同站登录表单，不支持内嵌框架或注册页',
   occupied:'目标输入框已有内容，请自行核对', mismatch:'用户名不匹配，请先清空网页用户名', locked:'未解锁或已取消', empty:'没有匹配该站点的登录账户',
   host:'请在 KongPass 设置中配置浏览器连接，或重新加载扩展', ok:'已填写，请核对后自行登录'
 };
 async function show(tabId, result) {
-  const ok = result === 'ok' || result === 'named';
+  const ok = result === 'ok' || result === 'named' || result === 'coded';
   await chrome.action.setBadgeBackgroundColor({tabId,color:ok?'#087969':result==='opened'?'#346499':'#A74424'});
   await chrome.action.setBadgeText({tabId,text:ok?'✓':result==='opened'?'→':'!'});
   await chrome.action.setTitle({tabId,title:messages[result] || messages.host});
@@ -24,11 +25,11 @@ async function perform({action,tabId,href,doc}) {
     if (!tab.active || tab.pendingUrl || tab.url !== href || url.protocol !== 'https:' || url.username || url.password) return 'page';
     const origin = url.origin, token = crypto.randomUUID();
     const target={tabId,documentIds:[doc]};
-    if (!['fill','username','password'].includes(action)) {
+    if (!['fill','username','password','otpFill'].includes(action)) {
       const [check]=await chrome.scripting.executeScript({target,func:()=>document.visibilityState==='visible' && window===top});
       if(!check?.result || check.documentId!==doc || !(await current())) return 'page';
       const result=await chrome.runtime.sendNativeMessage('com.kongoffice.kongpass',{action,target:origin});
-      return result?.status==='opened'?'opened':'host';
+      return result?.status==='privacy'?'privacy':result?.status==='opened'?'opened':'host';
     }
     const [pre] = await chrome.scripting.executeScript({target,func:fillPage,args:[origin,token,null,action]});
     if (pre?.result !== 'ready') return pre?.result || 'page';
@@ -40,13 +41,16 @@ async function perform({action,tabId,href,doc}) {
     if (!now.active || now.url !== tab.url || now.pendingUrl || reply.origin !== origin) return 'page';
     if (action === 'username' && ('password' in reply || !reply.login)) return 'host';
     if (action === 'password' && ('login' in reply || !reply.password)) return 'host';
+    if (action === 'otpFill') reply.expires=Number(reply.expires);
+    if (action === 'otpFill' && (Object.keys(reply).some(k=>!['origin','status','code','expires'].includes(k)) ||
+        !/^(?:[0-9]{6}|[0-9]{8})$/.test(reply.code) || !Number.isSafeInteger(reply.expires))) return 'host';
     const [out] = await chrome.scripting.executeScript({target,func:fillPage,args:[origin,token,reply,action]});
     return out?.result || 'page';
   } catch { return 'host'; }
   finally { running.delete(tabId); }
 }
 chrome.runtime.onMessage.addListener((msg,sender,respond)=>{
-  if (sender.url!==chrome.runtime.getURL('popup.html') || !['fill','username','password','otp','register','update','matches'].includes(msg?.action)) return false;
+  if (sender.url!==chrome.runtime.getURL('popup.html') || !['fill','username','password','otp','otpFill','prepare','change','register','update','matches'].includes(msg?.action)) return false;
   perform(msg).then(result=>{
     show(msg.tabId,result).catch(()=>{});
     respond(messages[result] || messages.host);

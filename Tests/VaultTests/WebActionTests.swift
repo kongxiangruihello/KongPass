@@ -29,7 +29,7 @@ final class WebActionTests: XCTestCase {
     func testRequestLifetimeAndScope() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:root) }
-        for kind in ["register","update","otp","matches"] {
+        for kind in ["register","update","otp","matches","change","prepare"] {
             let action = try XCTUnwrap(WebAction(origin:"https://example.org",action:kind))
             let url = try action.stage(in:root)
             XCTAssertFalse(url.absoluteString.contains("example.org"))
@@ -87,6 +87,42 @@ final class WebActionTests: XCTestCase {
         item.login = ""
         XCTAssertThrowsError(try FillMode.username.response(item,site:site))
         XCTAssertTrue(FillMode.username.candidates([item],site:site).isEmpty)
+    }
+    func testOTPResponseScope() throws {
+        let site = try XCTUnwrap(Site("https://login.example.org"))
+        var item = Item(kind:.login)
+        item.site = site.origin
+        item.password = "fixture"
+        let mode = FillMode.otpFill
+        XCTAssertTrue(mode.candidates([item],site:site).isEmpty)
+        item.info.seed = "JBSWY3DPEHPK3PXP"
+        XCTAssertEqual(mode.candidates([item],site:site),[item])
+        let at = Date(timeIntervalSince1970:123)
+        let response = try mode.response(item,site:site,now:at)
+        XCTAssertEqual(Set(response.keys),Set(["code","expires","status","origin"]))
+        XCTAssertEqual(response["expires"],"150000")
+        XCTAssertEqual(response["code"],OTP(item.info.seed ?? "")?.code(at))
+        XCTAssertEqual(try mode.response(item,site:site,now:Date(timeIntervalSince1970:149)),["status":"expired"])
+        item.site = "https://other.example.org"
+        XCTAssertThrowsError(try mode.response(item,site:site))
+    }
+    func testWebPinyin() {
+        var item = Item(kind:.login)
+        item.name = "上海外国语大学"
+        item.category = "教学"
+        item.password = "not-searchable"
+        XCTAssertEqual(Site.choiceIndices([item],query:"shwgydx 教学"),[0])
+        XCTAssertEqual(Site.choiceIndices([item],query:"not-searchable"),[])
+    }
+    func testProjectionMarker() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        XCTAssertFalse(Projection.active(in:root))
+        try Projection.set(true,in:root)
+        XCTAssertTrue(Projection.active(in:root))
+        try Projection.set(true,in:root)
+        try Projection.set(false,in:root)
+        XCTAssertFalse(Projection.active(in:root))
     }
     func testStepOriginChecks() throws {
         let site = try XCTUnwrap(Site("https://login.example.org"))

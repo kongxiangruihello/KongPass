@@ -25,8 +25,10 @@ public struct Site: Equatable {
         let tokens = query.split(whereSeparator:{ $0.isWhitespace }).map(String.init)
         return matches.indices.filter { index in
             let i = matches[index]
+            if tokens.isEmpty { return true }
+            let sound = NameSearch.phonetic(i.name)
             return tokens.allSatisfy { word in
-                [i.name,i.login,i.category].contains { $0.localizedStandardContains(word) }
+                [i.name,i.login,i.category,sound].contains { $0.localizedStandardContains(word) }
             }
         }
     }
@@ -45,13 +47,24 @@ public struct Site: Equatable {
 }
 
 public enum FillMode: String {
-    case fill, username, password
+    case fill, username, password, otpFill
     public func candidates(_ items:[Item],site:Site) -> [Item] {
-        site.fillChoices(items).filter { self != .username || !$0.login.isEmpty }
+        site.fillChoices(items).filter {
+            if self == .otpFill { return OTP($0.info.seed ?? "") != nil }
+            return self != .username || !$0.login.isEmpty
+        }
     }
-    public func response(_ item:Item,site:Site) throws -> [String:String] {
+    public func response(_ item:Item,site:Site,now:Date = Date()) throws -> [String:String] {
         guard site.accepts(item), !item.password.isEmpty, self != .username || !item.login.isEmpty else { throw Failure.invalid }
         var result = ["status":"ok","origin":site.origin]
+        if self == .otpFill {
+            guard let otp = OTP(item.info.seed ?? "") else { throw Failure.invalid }
+            let end = Int(now.timeIntervalSince1970) + otp.remaining(now)
+            if Double(end) - now.timeIntervalSince1970 <= 2 { return ["status":"expired"] }
+            result["code"] = otp.code(now)
+            result["expires"] = String(end * 1000)
+            return result
+        }
         if self != .username { result["password"] = item.password }
         if self != .password { result["login"] = item.login }
         return result
@@ -60,6 +73,7 @@ public enum FillMode: String {
         switch self {
         case .username: return "仅填写用户名"
         case .password: return "仅填写密码"
+        case .otpFill: return "填写动态验证码"
         case .fill: return "填写登录账户"
         }
     }

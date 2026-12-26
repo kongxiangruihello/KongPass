@@ -23,8 +23,28 @@ function fillPage(origin, token, account, mode = "fill") {
     if (mode !== 'scan') return 'form';
     return passwords.some(e=>e.form === fresh[0].form && /current-password/i.test(e.autocomplete)) ? 'update' : 'register';
   }
-  const codes = shown.filter(e=>/one-time-code/i.test(e.autocomplete));
-  if (!passwords.length && codes.length) return mode === 'scan' ? 'otp' : 'form';
+  const codes = shown.filter(e=>/(^|\s)one-time-code(\s|$)/i.test(e.autocomplete));
+  if (codes.length && !passwords.length) {
+    const code = codes[0], parent = code.form;
+    if (codes.length !== 1 || !parent || !/^(text|tel|number)$/.test(code.type) ||
+        fields.some(e=>e!==code && e.form===parent && (e.type==='password'||/one-time-code/i.test(e.autocomplete))) ||
+        !sameSite(parent.getAttribute('action')) ||
+        Array.from(document.querySelectorAll('[formaction]')).some(e=>e.form===parent && !sameSite(e.formAction))) return 'form';
+    if (code.value) return 'occupied';
+    if (mode==='scan') return 'otp';
+    if (mode!=='otpFill') return 'form';
+    if (!account) return arm({code,form:parent,kind:mode});
+    if (!previous || previous.kind!==mode || previous.code!==code || previous.form!==parent ||
+        previous.token!==token || performance.now()-previous.started>=60000 ||
+        previous.href!==location.href || account.origin!==origin) return 'page';
+    if (!Number.isSafeInteger(account.expires) || account.expires<=Date.now()+1500) return 'expired';
+    if (typeof account.code!=='string' || !/^(?:[0-9]{6}|[0-9]{8})$/.test(account.code) ||
+        (code.maxLength>0 && code.maxLength<account.code.length)) return 'form';
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(code,account.code);
+    code.dispatchEvent(new Event('input',{bubbles:true}));
+    code.dispatchEvent(new Event('change',{bubbles:true}));
+    return 'coded';
+  }
   const names = shown.filter(e=>/^(email|text|tel)$/.test(e.type) &&
     !/one-time-code|new-password|current-password/i.test(e.autocomplete));
   const marked = e=>/(^|\s)username(\s|$)/i.test(e.autocomplete);
@@ -56,7 +76,7 @@ function fillPage(origin, token, account, mode = "fill") {
   const kind = firstStep ? 'username' : user ? 'fill' : 'password';
   if (mode === 'scan') return kind;
   if (mode !== kind) return 'form';
-  if (!account) {
+  function arm(binding) {
     const watch = new AbortController();
     const cancel = () => {
       if (globalThis.kpPending?.cancel === cancel) delete globalThis.kpPending;
@@ -67,9 +87,10 @@ function fillPage(origin, token, account, mode = "fill") {
     const options = {signal:watch.signal};
     document.addEventListener('visibilitychange',cancel,options);
     for(const event of ['pagehide','hashchange','popstate']) window.addEventListener(event,cancel,options);
-    globalThis.kpPending = {token,pass,user,form,kind,href:location.href,started:performance.now(),cancel};
+    globalThis.kpPending = {token,...binding,href:location.href,started:performance.now(),cancel};
     return 'ready';
   }
+  if (!account) return arm({pass,user,form,kind});
   if (!previous || previous.href !== location.href || performance.now()-previous.started >= 60000 || token !== previous.token || pass !== previous.pass || user !== previous.user ||
       form !== previous.form || account.origin !== origin || previous.kind !== kind || (firstStep ? !account.login : !account.password)) return 'page';
   if (user && user.value && user.value !== account.login) return 'mismatch';

@@ -112,7 +112,7 @@ fields.push(current);
 assert.equal(scan(),'update');
 fields.pop();
 fields.pop();
-user.autocomplete='one-time-code';
+user.type='text'; user.v=''; user.autocomplete='one-time-code';
 assert.equal(scan(),'otp');
 document.visibilityState='hidden';
 assert.equal(scan(),'page');
@@ -153,7 +153,7 @@ console.log('Popup form classification OK');
 async function checkPopup() {
   const html=fs.readFileSync('Browser/popup.html','utf8');
   assert(html.indexOf('src="form.js"')>=0 && html.indexOf('src="form.js"')<html.indexOf('src="popup.js"'));
-  assert.equal(manifest.version,'2.1.0');
+  assert.equal(manifest.version,'2.4.0');
   for (const mode of ['username','password','fill','otp','register','update','form','occupied','page']) {
     const nodes={};
     for (const [,id] of html.matchAll(/id="(\w+)"/g)) nodes[id]={id,classList:{add(){}}};
@@ -166,7 +166,9 @@ async function checkPopup() {
     await vm.runInNewContext(popup,ctx);
     if(mode==='page') {assert.equal(actions.hidden,true);continue;}
     assert.equal(actions.hidden,false);
-    assert.equal(actions.first,['form','occupied'].includes(mode)?'matches':mode);
+    const suggested={otp:'otpFill',register:'prepare',update:'change'}[mode];
+    for(const id of ['otpFill','prepare','change']) assert.equal(nodes[id].hidden,id!==suggested);
+    assert.equal(actions.first,['form','occupied'].includes(mode)?'matches':suggested||mode);
     for (const id of ['fill','username','password']) assert.equal(nodes[id].hidden,id!==mode);
   }
   console.log('Popup routing OK');
@@ -227,6 +229,41 @@ async function checkDispatch() {
   assert.equal(await env.perform({...message,action:'username'}),'named');
   assert.equal(user.v,'test-user');
   assert.equal('password' in calls.at(-1)[2],false);
+  fields.splice(0,fields.length,user);
+  user.autocomplete='one-time-code';
+  user.v='';
+  const code={status:'ok',origin:url.origin,code:'012345',expires:String(Date.now()+30000)};
+  const otp = ()=>env.perform({...message,action:'otpFill'});
+  env.chrome.runtime.sendNativeMessage=async(host,data)=>{
+    assert.deepEqual(JSON.parse(JSON.stringify(data)),{action:'otpFill',target:url.origin});
+    return {...code};
+  };
+  assert.equal(await otp(),'coded');
+  assert.equal(user.v,'012345');
+  assert.equal(await otp(),'occupied');
+  user.v='';
+  user.maxLength=1;
+  assert.equal(await otp(),'form');
+  delete user.maxLength;
+  env.chrome.runtime.sendNativeMessage=async()=>({...code,expires:String(Date.now()-1)});
+  assert.equal(await otp(),'expired');
+  env.chrome.runtime.sendNativeMessage=async()=>({...code,password:'unexpected'});
+  assert.equal(await otp(),'host');
+  form.getAttribute=()=> 'https://another.example.org';
+  assert.equal(await otp(),'form');
+  form.getAttribute=()=>'/sign-in';
+  env.chrome.runtime.sendNativeMessage=async()=>{
+    const replacement=new Input('text',0);
+    replacement.autocomplete='one-time-code';
+    fields[0]=replacement;
+    return {...code};
+  };
+  assert.equal(await otp(),'page');
+  assert.equal(fields[0].v,'');
+  assert.equal(user.v,'');
+  fields.push(user); user.x=200;
+  assert.equal(await otp(),'form');
+  console.log('OTP isolated response, expiry, occupied, replacement and origin checks OK');
   console.log('Separate step dispatch and field isolation OK');
   console.log('Tab cancellation, handoff and badge checks OK');
 }

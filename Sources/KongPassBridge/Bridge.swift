@@ -31,7 +31,7 @@ func readSite() throws -> (Site,String) {
     guard (1...2048).contains(size) else { throw Failure.invalid }
     let obj = try JSONDecoder().decode([String:String].self,from:readExact(size))
     if let action = obj["action"] {
-        if action == "username" || action == "password" {
+        if action == "username" || action == "password" || action == "otpFill" {
             guard let raw = obj["target"], let site = Site(raw), raw == site.origin else { throw Failure.invalid }
             return (site,action)
         }
@@ -72,7 +72,7 @@ func readSite() throws -> (Site,String) {
         menu.target = self
         menu.action = #selector(changed(_:))
         if matches.count > 1 {
-            search.placeholderString = "按用户名、名称或分类搜索"
+            search.placeholderString = "按名称、拼音、用户名或分类搜索"
             search.delegate = self
             container.addSubview(search)
             search.frame.origin.y = 72
@@ -137,6 +137,11 @@ func readSite() throws -> (Site,String) {
     }
     RunLoop.main.add(deadline,forMode:.modalPanel)
     defer { deadline.invalidate() }
+    let privacy = Timer(timeInterval:0.25,repeats:true) { _ in
+        if Projection.active() { DispatchQueue.main.async { NSApp.abortModal() } }
+    }
+    RunLoop.main.add(privacy,forMode:.modalPanel)
+    defer { privacy.invalidate() }
     let slots = VaultSlot.list().filter { $0.exists }
     guard var slot = slots.first else { throw Failure.invalid }
     if slots.count > 1 {
@@ -154,7 +159,7 @@ func readSite() throws -> (Site,String) {
         guard picker.runModal() == .alertFirstButtonReturn, slots.indices.contains(choices.indexOfSelectedItem - 1) else { throw Failure.invalid }
         slot = slots[choices.indexOfSelectedItem - 1]
     }
-    guard start.duration(to:.now) < .seconds(60) else { throw Failure.invalid }
+    guard !Projection.active(), start.duration(to:.now) < .seconds(60) else { throw Failure.invalid }
     let path = slot.file
     let bytes = try Disk.read(path)
     let salt = try Box.getSalt(bytes)
@@ -175,9 +180,9 @@ func readSite() throws -> (Site,String) {
     default: throw Failure.invalid
     }
     input.stringValue = ""
-    guard start.duration(to:.now) < .seconds(60) else { throw Failure.invalid }
+    guard !Projection.active(), start.duration(to:.now) < .seconds(60) else { throw Failure.invalid }
     let matches = try mode.candidates(key.open(bytes),site:site)
-    guard start.duration(to:.now) < .seconds(60) else { throw Failure.invalid }
+    guard !Projection.active(), start.duration(to:.now) < .seconds(60) else { throw Failure.invalid }
     let prompt = NSAlert()
     prompt.messageText = mode.title + " · " + site.origin
     if matches.isEmpty {
@@ -186,13 +191,16 @@ func readSite() throws -> (Site,String) {
         return ["status":"empty"]
     }
     prompt.informativeText = slot.name + " · " + (mode == .password ? "请核对上一步的用户名。 " : "") + "匹配到 \(matches.count) 个账户，置顶、收藏优先。核对网站后选择账户，填写后不会自动提交。"
+    if mode == .otpFill {
+        prompt.informativeText = slot.name + " · 仅向上方网站填写所选账户本期动态验证码。请核对网址和正在登录的账户。"
+    }
     prompt.addButton(withTitle:mode.title)
     prompt.addButton(withTitle:"取消")
     let picker = AccountPicker(matches,prompt.buttons[0])
     prompt.accessoryView = picker.container
     prompt.window.initialFirstResponder = matches.count > 1 ? picker.search : picker.menu
     guard prompt.runModal() == .alertFirstButtonReturn,
-          start.duration(to:.now) < .seconds(60), authorized(),
+          !Projection.active(), start.duration(to:.now) < .seconds(60), authorized(),
           try Disk.read(path) == bytes, let selection = picker.selection, site.accepts(selection) else { throw Failure.invalid }
     return try mode.response(selection,site:site)
 }
@@ -202,7 +210,8 @@ func readSite() throws -> (Site,String) {
 guard authorized() else { exit(1) }
 let (site,action) = try readSite()
 let response: [String:String]
-if let mode = FillMode(rawValue:action) {
+if Projection.active() { response = ["status":"privacy"] }
+else if let mode = FillMode(rawValue:action) {
     response = (try? request(site,mode:mode)) ?? ["status":"locked"]
 } else {
     guard let task = WebAction(origin:site.origin,action:action) else { exit(1) }
@@ -213,7 +222,7 @@ if let mode = FillMode(rawValue:action) {
     guard app.bundleIdentifier == "com.kongoffice.KongPass" else { exit(1) }
     response = ["status":"opened"]
 }
-let payload = try JSONEncoder().encode(response)
+let payload = try JSONEncoder().encode(Projection.active() ? ["status":"privacy"] : response)
 guard payload.count < 1024*1024 else { exit(1) }
 var length = UInt32(payload.count).littleEndian
 var frame = withUnsafeBytes(of:&length) { Data($0) }

@@ -1,7 +1,7 @@
 import Foundation
 
 public struct WebAction: Identifiable {
-    public enum TaskKind: String { case register, update, otp, matches }
+    public enum TaskKind: String { case register, update, otp, matches, prepare, change }
     public let id = UUID()
     public let site: Site
     public let kind: TaskKind
@@ -67,5 +67,24 @@ extension Site {
         }
         guard result.count <= 12 else { throw Failure.invalid }
         return result
+    }
+}
+
+// The app and Native Messaging helper run as separate processes.
+public enum Projection {
+    private static func marker(_ root:URL) -> URL { root.appendingPathComponent("Projection.lock") }
+    public static func active(in root:URL = VaultSlot.root) -> Bool {
+        FileManager.default.fileExists(atPath:marker(root).path)
+    }
+    public static func set(_ enabled:Bool,in root:URL = VaultSlot.root) throws {
+        let fm = FileManager.default
+        if enabled {
+            try fm.createDirectory(at:root,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+            if !active(in:root) { try Data([1]).write(to:marker(root),options:.withoutOverwriting) }
+        } else if active(in:root) {
+            let attrs = try marker(root).resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey])
+            guard attrs.isRegularFile == true, attrs.isSymbolicLink != true else { throw Failure.invalid }
+            try fm.removeItem(at:marker(root))
+        }
     }
 }

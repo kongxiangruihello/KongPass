@@ -44,7 +44,7 @@ struct BrowserSettings: View {
                     do {
                         try BrowserConfig.install()
                         NSWorkspace.shared.activateFileViewerSelecting([BrowserConfig.folder])
-                        message = "已配置扩展 2.1.0。首次使用请加载 Extension 文件夹，已安装请在扩展管理页点重新加载。"
+                        message = "已配置扩展 2.4.0。首次使用请加载 Extension 文件夹，已安装请在扩展管理页点重新加载。"
                     } catch { message = "配置失败。请将完整应用移到应用程序目录，重新打开后再试。" }
                 }
                 Button("断开连接") {
@@ -55,6 +55,6 @@ struct BrowserSettings: View {
             Text("Chrome 打开 chrome://extensions，Edge 打开 edge://extensions。启用开发者模式，点「加载已解压的扩展程序」，选择 Extension 文件夹。").textSelection(.enabled)
             if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
         } header: { Label("浏览器自动填充",systemImage:"globe") }
-        footer: { Text("更新到扩展 2.1.0 后请重新加载。点击扩展识别当前 HTTPS 表单。保存、更新与复制验证码需要在孔钥确认。") }
+        footer: { Text("更新到扩展 2.4.0 后请重新加载。点击图标或按 ⇧⌘K 识别 HTTPS 表单。密码草稿及动态验证码均需本机确认。") }
     }
 }

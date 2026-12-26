@@ -159,11 +159,37 @@ struct Editor: View {
     @Environment(\.dismiss) var dismiss
     @State var item: Item
     let categories: [String]
+    var generatedForWeb = false
+    @State private var accepted = false
     let save: (Item) -> Void
     @State private var generator = false
     @State private var tags = ""
     @State private var aliases = ""
     var kind: Kind { item.info.type }
+    @ViewBuilder private var loginFields: some View {
+        if generatedForWeb {
+            Text("新密码尚未保存。请复制到网站，成功后立即返回保存。取消或锁定会丢弃草稿。").foregroundStyle(.orange)
+            Toggle("已确认网站接受此密码",isOn:$accepted)
+                .onChange(of:item.password) { accepted = false }
+                .onChange(of:item.login) { accepted = false }
+                .onChange(of:item.site) { accepted = false }
+        }
+        TextField("用户名",text:$item.login)
+        SecureField("密码",text:$item.password)
+        StrengthMeter(password:item.password,login:item.login)
+        if item.usedBefore(item.password) {
+            Label("此密码曾出现在该账户的历史记录中。",systemImage:"arrow.counterclockwise").foregroundStyle(.orange)
+        }
+        HStack {
+            Button("密码生成器…",systemImage:"key.fill") { generator = true }
+            Button("复制当前密码",systemImage:"doc.on.doc") { s.copy(item.password) }.disabled(item.password.isEmpty)
+        }
+        if !s.notice.isEmpty { Text(s.notice).foregroundStyle(.teal) }
+        if let site = Site(item.site,saved:true), !item.login.isEmpty,
+           s.items.contains(where:{ $0.id != item.id && $0.login == item.login && site.accepts($0) }) {
+            Label("此网站已有同名账户，请核对是否应更新原记录。",systemImage:"person.2").foregroundStyle(.orange)
+        }
+    }
     var body: some View {
         VStack(spacing:0) {
             HStack {
@@ -180,13 +206,7 @@ struct Editor: View {
                 Section {
                     TextField("名称",text:$item.name)
                     if kind == .login {
-                        TextField("用户名",text:$item.login)
-                        SecureField("密码",text:$item.password)
-                        StrengthMeter(password:item.password,login:item.login)
-                        if item.usedBefore(item.password) {
-                            Label("此密码曾出现在该账户的历史记录中。",systemImage:"arrow.counterclockwise").foregroundStyle(.orange)
-                        }
-                        Button("密码生成器…",systemImage:"key.fill") { generator = true }
+                        loginFields
                     }
                     if kind == .login || kind == .license { TextField("网站",text:$item.site) }
                     if kind == .login {
@@ -284,7 +304,7 @@ struct Editor: View {
                     item.info.tags = Item.tags(from:tags)
                     s.error = ""
                     save(item)
-                }.keyboardShortcut(.defaultAction).disabled(item.missing != nil || (kind == .login && (try? Site.additional(aliases,primary:item.site)) == nil))
+                }.keyboardShortcut(.defaultAction).disabled((generatedForWeb && (!accepted || item.password.isEmpty)) || item.missing != nil || (kind == .login && (try? Site.additional(aliases,primary:item.site)) == nil))
             }.padding()
         }.frame(width:540,height:590)
         .sheet(isPresented:$generator) { Generator(s:s,use:{ item.password = $0 }) }

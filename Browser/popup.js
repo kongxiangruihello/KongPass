@@ -3,9 +3,9 @@ const labels = {
   fill:['登录账户','请核对上方网址。选择账户后填写用户名与密码。'],
   username:['分步登录 · 用户名','只填写用户名。进入密码页后请再次点击孔钥。'],
   password:['分步登录 · 密码','网页未显示用户名输入框，请核对上一步使用的账户。'],
-  register:['可能是注册页面','注册成功后，请在孔钥中手动保存新账户。'],
-  update:['可能是修改密码页面','网站确认改密成功后，请在孔钥中更新密码。'],
-  otp:['动态验证码','在孔钥内确认并复制，再回到网页粘贴。'],
+  register:['可能是注册页面','可先在孔钥生成并复制密码，注册成功后保存。已注册可直接新建账户。'],
+  update:['可能是修改密码页面','先选账户并生成新密码，网站接受后再保存。已完成改密可直接更新。'],
+  otp:['动态验证码','仅限已配置的动态验证码。请核对网址与登录账户，短信验证码请手动输入。'],
   occupied:['输入框已有内容','不会覆盖已有内容。请核对后自行继续。'],
   form:['未识别到可填写的表单','请显示单一同站登录表单，或在孔钥中查看匹配账户。']
 };
@@ -20,10 +20,12 @@ async function start() {
   [get('title').textContent,get('tip').textContent]=labels[mode];
   const actions=get('actions');
   for (const key of ['username','password','fill']) get(key).hidden=key!==mode;
-  const lead=get(mode) || get('matches');
+  const suggested={otp:'otpFill',register:'prepare',update:'change'}[mode];
+  for(const key of ['otpFill','prepare','change']) get(key).hidden=key!==suggested;
+  const lead=get(suggested || mode) || get('matches');
   lead.className='primary';
   actions.prepend(lead);
-  if (get('fill').hidden && get('username').hidden && get('password').hidden) {
+  if (!suggested && get('fill').hidden && get('username').hidden && get('password').hidden) {
     (lead.id==='matches'?get('otp'):get('matches')).classList.add('wide');
   }
   actions.hidden=false;

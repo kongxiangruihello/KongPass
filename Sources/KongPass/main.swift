@@ -161,7 +161,7 @@ struct Gate: View {
                 }.buttonStyle(.link)
             }
             if s.busy { ProgressView().controlSize(.small) }
-            Text("2.3.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("2.4.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:316).padding(26)
                 .background(.regularMaterial,in:RoundedRectangle(cornerRadius:24))
                 .overlay(RoundedRectangle(cornerRadius:24).strokeBorder(Color.teal.opacity(0.2)))
@@ -202,6 +202,7 @@ struct LibraryView: View {
     @State private var marked = Set<UUID>()
     @State private var recovering = false
     @State private var syncSheet = false
+    @State private var generatedDraft: UUID?
     @State private var webDraft: Item?
     @State private var draft: Item?
     @State private var deleting: Item?
@@ -354,7 +355,11 @@ struct LibraryView: View {
         .sheet(item:$s.browserTask,onDismiss:{
             if let webDraft { draft = webDraft; self.webDraft = nil }
         }) { request in
-            WebPanel(s:s,request:request) { item in webDraft = item; s.browserTask = nil }
+            WebPanel(s:s,request:request) { item in
+                generatedDraft = (request.kind == .prepare || request.kind == .change) ? item.id : nil
+                webDraft = item
+                s.browserTask = nil
+            }
         }
         .sheet(isPresented:$s.generatorOpen) { Generator(s:s) }
         .sheet(isPresented:$passwordSheet) { PasswordSheet(s:s) }
@@ -383,8 +388,8 @@ struct LibraryView: View {
         .sheet(isPresented:$importing) {
             ImportSheet(s:s) { filter = "c:导入账户"; query = ""; selected = nil }
         }
-        .sheet(item:$draft) { item in
-            Editor(item:item,categories:categories) { value in
+        .sheet(item:$draft,onDismiss:{ generatedDraft = nil }) { item in
+            Editor(item:item,categories:categories,generatedForWeb:generatedDraft == item.id) { value in
                 if update(value) {
                     if !s.catalog.accepts(value,filter:filter) { filter = "*" }
                     if !value.matches(query) { query = "" }

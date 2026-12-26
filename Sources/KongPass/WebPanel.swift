@@ -10,11 +10,14 @@ struct WebPanel: View {
     @State private var selection: UUID?
     @State private var confirm = false
     private var otp: Bool { request.kind == .otp }
-    private var registering: Bool { request.kind == .register }
+    private var preparing: Bool { request.kind == .prepare || request.kind == .change }
+    private var registering: Bool { request.kind == .register || request.kind == .prepare }
     private var browsing: Bool { request.kind == .matches }
     private var title: String {
         switch request.kind {
         case .otp: return "复制动态验证码"
+        case .prepare: return "注册 · 生成密码"
+        case .change: return "改密 · 生成密码"
         case .register: return "保存新账户"
         case .matches: return "查看匹配账户"
         case .update: return "更新登录密码"
@@ -32,6 +35,7 @@ struct WebPanel: View {
             var draft = Item(kind:.login)
             draft.site = request.site.origin
             draft.name = String(draft.site.dropFirst(8))
+            if preparing { draft.password = PasswordRecipe().generate() }
             choose(draft)
             return
         }
@@ -45,7 +49,11 @@ struct WebPanel: View {
             s.visit(item.id)
             s.copy(code.code(now),validFor:code.remaining(now))
             dismiss()
-        } else { choose(item) }
+        } else {
+            var draft = item
+            if preparing { draft.password = PasswordRecipe().generate() }
+            choose(draft)
+        }
     }
     private func row(_ item:Item) -> some View {
         let primary = Site(item.site,saved:true) == request.site
@@ -76,10 +84,10 @@ struct WebPanel: View {
                 }
             }.foregroundStyle(.secondary)
             if registering {
-                Text("确认注册成功后，在孔钥中手动输入账户信息。")
+                Text(preparing ? "下一步生成新账户草稿。填好用户名后复制新密码，网站接受后再保存。" : "确认注册成功后，在孔钥中手动输入账户信息。")
                 if !rows.isEmpty { Text("此站点已有匹配记录，请先核对，避免重复创建。").foregroundStyle(.orange) }
             } else {
-                TextField("搜索名称、用户名或分类",text:$search).textFieldStyle(.roundedBorder)
+                TextField("搜索名称、拼音、用户名或分类",text:$search).textFieldStyle(.roundedBorder)
                 List(rows,selection:$selection) { item in row(item) }
                     .frame(height:180).overlay {
                         if rows.isEmpty { Text(otp ? "没有匹配的验证码账户" : "没有匹配的登录账户").foregroundStyle(.secondary) }
@@ -96,14 +104,14 @@ struct WebPanel: View {
                     }
                     Text("在本机复制，回到网页粘贴。到期或达到剪贴板时限后清除。")
                 } else {
-                    Text("请确认网站已接受新密码。下一步在孔钥中编辑，保存后才会生效。")
+                    Text(preparing ? "下一步生成新密码草稿。复制到网站，确认修改成功后再保存。取消不会覆盖原账户。" : "请确认网站已接受新密码。下一步在孔钥中编辑，保存后才会生效。")
                 }
             }
             HStack {
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
-                Button(browsing ? "打开详情" : otp ? "复制验证码" : registering ? "新建账户…" : "编辑所选账户…") {
-                    if browsing || otp { proceed() } else { confirm = true }
+                Button(browsing ? "打开详情" : otp ? "复制验证码" : preparing ? "生成密码草稿…" : registering ? "新建账户…" : "编辑所选账户…") {
+                    if browsing || otp || preparing { proceed() } else { confirm = true }
                 }.buttonStyle(.borderedProminent).disabled(!registering && selected == nil)
             }
         }.padding(24).frame(width:490)

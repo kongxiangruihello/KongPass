@@ -103,10 +103,16 @@ import VaultCore
     @Published var generation = UUID()
     @Published var biometric = false
     private(set) var snapshot: Data?
-    @Published var presenting = false
+    @Published private(set) var presenting = Projection.active()
     func togglePresentation() {
         lock()
-        presenting.toggle()
+        do {
+            try Projection.set(!presenting)
+            presenting = Projection.active()
+        } catch {
+            presenting = Projection.active()
+            self.error = "无法更改投影模式，请检查保险箱目录权限，并暂停投影。"
+        }
     }
     private var clip: Int?
     private var last = ProcessInfo.processInfo.systemUptime
