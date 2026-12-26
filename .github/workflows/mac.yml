@@ -48,7 +48,7 @@ jobs:
           path: dist/*
   publish:
     needs: [verify, browser]
-    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 3.6.0]')
+    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 3.7.0]')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -58,6 +58,6 @@ jobs:
           name: KongPass
       - run: |
           sha256sum -c SHA256SUMS
-          gh release create v3.6.0 KongPass-3.6.0.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 3.6.0 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。新增保险箱管理、置顶与归档，浏览器本机账户选择面板、同站分步验证、网站授权管理和中文表单识别。请在设置中重新配置 Chrome 或 Edge 扩展，再在扩展管理页重新加载至 3.6.0。建议升级前导出加密备份。独立签名未配置，仍采用 GitHub 摘要校验。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
+          gh release create v3.7.0 KongPass-3.7.0.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 3.7.0 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。新增证件与卡包，支持居民身份证、护照、驾驶证、借记卡和信用卡，按有效期排序并在解锁后提醒。沿用 3.6.0 浏览器扩展。建议升级前导出加密备份。独立签名未配置，仍采用 GitHub 摘要校验。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
         env:
           GH_TOKEN: ${{ github.token }}
