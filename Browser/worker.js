@@ -124,7 +124,7 @@ async function inlineRequest(msg,sender) {
   if(msg.kind==='enabled') return 'enabled';
   if(msg.kind==='notice') {
     const key=pendingKey(tabId), note=(await chrome.storage.session.get(key))[key];
-    return note?.origin===site.origin && note.until>Date.now() ? (note.update?'renew':'remember') : 'none';
+    return note?.origin===site.origin && note.until>Date.now() ? {result:note.update?'renew':'remember',until:note.until} : 'none';
   }
   if(msg.kind==='submitted') {
     const key=pendingKey(tabId);
@@ -133,7 +133,22 @@ async function inlineRequest(msg,sender) {
     chrome.alarms.create(key,{when:note.until});
     await chrome.action.setBadgeBackgroundColor({tabId,color:'#175bc9'});
     await chrome.action.setBadgeText({tabId,text:'?'});
-    return 'savedHint';
+    return {result:updateReminder(note),until:note.until};
+  }
+  function updateReminder(note) { return note.update?'renew':'remember'; }
+  if(msg.kind==='reminderAction') {
+    const key=pendingKey(tabId), note=(await chrome.storage.session.get(key))[key];
+    if(!note || note.origin!==site.origin || note.until!==msg.until || note.until<=Date.now() ||
+        !['register','update','skip'].includes(msg.mode) || (note.update && msg.mode==='register')) return 'page';
+    const result=msg.mode==='skip'?'dismissed':await perform({action:msg.mode,tabId,href:sender.url,doc});
+    if(result==='opened'||result==='dismissed') {
+      const latest=(await chrome.storage.session.get(key))[key];
+      if(latest?.until===note.until && latest.origin===site.origin) {
+        await chrome.storage.session.remove(key);
+        await chrome.action.setBadgeText({tabId,text:''}).catch(()=>{});
+      }
+    }
+    return result;
   }
   if(msg.kind!=='choose'|| !['fill','username','password','otpFill','prepare','change'].includes(msg.mode)) return 'page';
   const result=await perform({action:msg.mode,tabId,href:sender.url,doc});
@@ -142,7 +157,7 @@ async function inlineRequest(msg,sender) {
 }
 chrome.runtime.onMessage.addListener((msg,sender,respond)=>{
   if(!msg?.inline) return false;
-  inlineRequest(msg,sender).then(result=>respond({result,text:messages[result]||''})).catch(()=>respond({result:'host',text:messages.host}));
+  inlineRequest(msg,sender).then(result=>respond(typeof result==='string'?{result,text:messages[result]||''}:result)).catch(()=>respond({result:'host',text:messages.host}));
   return true;
 });
 chrome.tabs?.onRemoved?.addListener(id=>chrome.storage.session.remove(pendingKey(id)));
@@ -157,5 +172,10 @@ chrome.alarms?.onAlarm.addListener(async({name})=>{
 chrome.tabs?.onUpdated?.addListener(async(tabId,change)=>{
   if(change.status!=='complete') return;
   const key=pendingKey(tabId), note=(await chrome.storage.session.get(key))[key];
-  if(note && note.until>Date.now()) await chrome.action.setBadgeText({tabId,text:'?'}).catch(()=>{});
+  if(note && note.until>Date.now()) {
+    const tab=await chrome.tabs.get(tabId).catch(()=>null);
+    if(tab?.url && new URL(tab.url).origin!==note.origin) {
+      await chrome.action.setBadgeText({tabId,text:''}).catch(()=>{});
+    } else await chrome.action.setBadgeText({tabId,text:'?'}).catch(()=>{});
+  }
 });

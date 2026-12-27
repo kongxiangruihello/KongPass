@@ -122,9 +122,9 @@ form.getAttribute=()=>'/sign-in';
 fields.pop();
 user.placeholder='';
 assert.equal(env.kpPending,undefined);
-for(const label of ['请输入手机号','用户名/邮箱','教工号','帐号','请输入学号']) {
+for(const label of ['校园账号/User ID','统一身份认证账号','学号/Student ID','请输入手机号','用户名/邮箱','教工号','帐号','请输入学号']) {
   user.placeholder=label;
-  captcha.placeholder='请输入验证码';
+  captcha.placeholder=label.includes('/')?'':'请输入验证码';
   fields.push(captcha);
   assert.equal(scan(),'fill');
   fields.pop();
@@ -204,7 +204,7 @@ console.log('Popup form classification OK');
 async function checkPopup() {
   const html=fs.readFileSync('Browser/popup.html','utf8');
   assert(html.indexOf('src="form.js"')>=0 && html.indexOf('src="form.js"')<html.indexOf('src="popup.js"'));
-  assert.equal(manifest.version,'4.0.0');
+  assert.equal(manifest.version,'4.2.0');
   for (const mode of ['username','password','fill','otp','register','update','form','occupied','page']) {
     const nodes={};
     for (const [,id] of html.matchAll(/id="(\w+)"/g)) nodes[id]={id,classList:{add(){}}};

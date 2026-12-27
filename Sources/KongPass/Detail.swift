@@ -173,7 +173,7 @@ struct Editor: View {
     @Environment(\.dismiss) var dismiss
     @State var item: Item
     let categories: [String]
-    var generatedForWeb = false
+    var webSave:WebSave? = nil
     @State private var accepted = false
     let save: (Item) -> Void
     @State private var generator = false
@@ -181,12 +181,32 @@ struct Editor: View {
     @State private var aliases = ""
     var kind: Kind { item.info.type }
     @ViewBuilder private var loginFields: some View {
-        if generatedForWeb {
-            Text("新密码尚未保存。请复制到网站，成功后立即返回保存。取消或锁定会丢弃草稿。").foregroundStyle(.orange)
-            Toggle("已确认网站接受此密码",isOn:$accepted)
+        if let webSave {
+            Label(webSave.original == nil ? "确认新建账户" : "核对密码更新",systemImage:"checkmark.shield")
+                .foregroundStyle(Ink.jade).bold()
+            LabeledContent("请求网站",value:webSave.site.origin)
+            if let old = webSave.original {
+                LabeledContent("原账户",value:old.name + " · " + old.login)
+                LabeledContent("用户名",value:item.login == old.login ? "未变更" : old.login + " → " + item.login)
+                LabeledContent("密码",value:item.password.isEmpty ? "待录入" : webSave.changed(item) ? "已变更" : "与原记录相同")
+            }
+            if webSave.generated {
+                Text("密码草稿尚未保存。请复制到网站，确认成功后返回保存。取消或锁定会丢弃草稿。").foregroundStyle(.orange)
+                Button("复制新密码并返回网站") {
+                    s.tick()
+                    guard s.box != nil, webSave.changed(item), webSave.site.accepts(item) else { return }
+                    s.copy(item.password)
+                    if s.clip != nil { NSApp.hide(nil) }
+                }.disabled(!webSave.changed(item) || !webSave.site.accepts(item))
+            }
+            if let issue = webSave.issue(item,current:s.catalog.item(item.id)) {
+                Text(issue).font(.callout).foregroundStyle(.orange)
+            }
+            Toggle("已核对账户并确认网站接受此密码",isOn:$accepted)
                 .onChange(of:item.password) { accepted = false }
                 .onChange(of:item.login) { accepted = false }
                 .onChange(of:item.site) { accepted = false }
+                .onChange(of:aliases) { accepted = false }
         }
         TextField("用户名",text:$item.login)
         SecureField("密码",text:$item.password)
@@ -319,8 +339,16 @@ struct Editor: View {
                     }
                     item.info.tags = Item.tags(from:tags)
                     s.error = ""
+                    if let webSave {
+                        s.tick()
+                        guard accepted, s.box != nil else { return }
+                        if let issue = webSave.issue(item,current:s.catalog.item(item.id)) {
+                            s.error = issue
+                            return
+                        }
+                    }
                     save(item)
-                }.keyboardShortcut(.defaultAction).disabled((generatedForWeb && (!accepted || item.password.isEmpty)) || item.missing != nil || (kind == .login && (try? Site.additional(aliases,primary:item.site)) == nil))
+                }.keyboardShortcut(.defaultAction).disabled((webSave != nil && (!accepted || item.password.isEmpty || webSave?.issue(item,current:s.catalog.item(item.id)) != nil)) || item.missing != nil || (kind == .login && (try? Site.additional(aliases,primary:item.site)) == nil))
             }.padding()
         }.frame(width:540,height:590)
         .sheet(isPresented:$generator) { Generator(s:s,use:{ item.password = $0 }) }

@@ -62,7 +62,7 @@ function fillPage(origin, token, account, mode = "fill") {
   const marked = e=>/(^|\s)username(\s|$)/i.test(e.autocomplete);
   const accountID = e => descriptors(e).some(raw=>{
     const label=(raw||'').trim().replace(/^请(?:输入|填写)\s*/,'').replace(/[：:*＊\s]+$/,'');
-    return /^(?:username|user_?id|account(?:[\s_]*id)?|login_?name|学工号|学号或工号|工号|学号|教工号|统一身份认证号|统一认证账号|校园卡号|账号|帐号|用户名|手机号(?:码)?|邮箱|电子邮箱)(?:\s*[/／、]\s*(?:account\s*id|学号|工号|手机号|邮箱|用户名|账号|统一身份认证号))*$/i.test(label);
+    return /^(?:username|user_?id|account(?:[\s_]*id)?|login_?name|学工号|学号或工号|工号或学号|统一身份认证账号|统一身份认证帐号|校园网账号|校园网帐号|校园统一身份认证账号|校园账号|校园邮箱|学工账号|工号|学号|教工号|统一身份认证号|统一认证账号|校园卡号|账号|帐号|用户名|手机号(?:码)?|邮箱|电子邮箱)(?:\s*[/／、]\s*(?:account\s*id|user\s*id|user\s*name|student\s*id|staff\s*id|学号|工号|手机号|邮箱|用户名|账号|统一身份认证号))*$/i.test(label);
   });
   const firstStep = passwords.length === 0;
   let pass, user, form;

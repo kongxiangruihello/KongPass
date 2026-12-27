@@ -173,7 +173,7 @@ struct Gate: View {
                 }.buttonStyle(.link)
             }
             if s.busy { ProgressView().controlSize(.small) }
-            Text("4.1.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("4.2.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:316).padding(26)
                 .paperPanel(20)
                 .shadow(color:.black.opacity(0.07),radius:18,y:8)
@@ -222,7 +222,7 @@ struct LibraryView: View {
     @State private var recovering = false
     @State private var rescue = false
     @State private var syncSheet = false
-    @State private var generatedDraft: UUID?
+    @State private var webSave:WebSave?
     @State private var webDraft: Item?
     @State private var draft: Item?
     @State private var deleting: Item?
@@ -407,7 +407,7 @@ struct LibraryView: View {
                 Quick(s:s,web:request)
             } else {
             WebPanel(s:s,request:request) { item in
-                generatedDraft = (request.kind == .prepare || request.kind == .change) ? item.id : nil
+                webSave = WebSave(site:request.site,original:s.catalog.item(item.id),generated:request.kind == .prepare || request.kind == .change)
                 webDraft = item
                 s.browserTask = nil
             }
@@ -459,8 +459,8 @@ struct LibraryView: View {
         .sheet(isPresented:$importing) {
             ImportSheet(s:s) { filter = "c:导入账户"; query = ""; selected = nil }
         }
-        .sheet(item:$draft,onDismiss:{ generatedDraft = nil }) { item in
-            Editor(item:item,categories:categories,generatedForWeb:generatedDraft == item.id) { value in
+        .sheet(item:$draft,onDismiss:{ webSave = nil }) { item in
+            Editor(item:item,categories:categories,webSave:webSave) { value in
                 if update(value) {
                     if !s.catalog.accepts(value,filter:filter) { filter = "*" }
                     if !value.matches(query) { query = "" }

@@ -12,7 +12,7 @@
     host=field=tip=mode=null;
   }
   function stop() {
-    clear();watch.abort();delete globalThis.kpHints;
+    clear();closeNotice();watch.abort();delete globalThis.kpHints;
     chrome.runtime.onMessage.removeListener(revoke);
   }
   function revoke(msg){if(msg?.stopHints) stop();}
@@ -87,19 +87,52 @@
   },{capture:true,signal});
   window.addEventListener('pagehide',clear,{signal});
   document.addEventListener('visibilitychange',()=>{if(document.hidden)clear();},{signal});
-  let notification;
-  function remind(result) {
-    if(!['renew','remember'].includes(result) || signal.aborted || notification) return;
-    notification=document.createElement('div');
-    notification.style.cssText='all:initial!important;display:block!important;position:fixed!important;bottom:18px!important;right:18px!important;z-index:2147483646!important;pointer-events:none!important;';
-    const badge=document.createElement('div');
-    badge.style.cssText='color:white;background:#164fae;font:500 14px/1.6 -apple-system,sans-serif;border-radius:12px;padding:12px 16px;box-shadow:0 4px 16px #1234;max-width:300px';
-    badge.textContent=result==='renew'?'改密成功？按 ⇧⌘K 在孔钥更新密码。':'登录或注册成功？按 ⇧⌘K 在孔钥保存或更新账户。';
-    notification.attachShadow({mode:'closed'}).append(badge);
-    document.documentElement.append(notification);
-    setTimeout(()=>{notification.remove();notification=null;},9000);
+  let notification,noticeTimer,noticeUntil=0;
+  function closeNotice() {
+    clearTimeout(noticeTimer);
+    notification?.remove();
+    notification=null;
   }
-  send('notice').then(r=>remind(r?.result)).catch(()=>{});
+  function remind(reply) {
+    const {result,until}=reply||{};
+    if(!['renew','remember'].includes(result) || signal.aborted || !Number.isSafeInteger(until) ||
+       until<=Date.now() || until<=noticeUntil) return;
+    closeNotice();
+    noticeUntil=until;
+    const panel=document.createElement('div');
+    notification=panel;
+    panel.style.cssText='all:initial!important;display:block!important;position:fixed!important;bottom:18px!important;right:18px!important;z-index:2147483646!important;pointer-events:none!important;';
+    const root=panel.attachShadow({mode:'closed'});
+    const style=document.createElement('style');
+    style.textContent='section{pointer-events:auto;background:#123972;color:white;font:14px/1.5 -apple-system,sans-serif;padding:16px;border-radius:14px;box-shadow:0 6px 30px #001b4040;width:288px}strong{display:block;margin-bottom:6px;overflow-wrap:anywhere}button{cursor:pointer;border:0;background:white;color:#17468f;font:600 13px -apple-system,sans-serif;padding:8px 10px;border-radius:8px;margin:10px 6px 0 0}button:last-child{background:#ffffff1f;color:white}button:disabled{opacity:.55}';
+    const card=document.createElement('section'), title=document.createElement('strong'), text=document.createElement('div');
+    title.textContent='孔钥 · '+location.host;
+    text.textContent=result==='renew'?'网站已接受新密码？请在 Mac 上核对原账户。':'登录或注册成功？请在 Mac 上确认保存。';
+    card.append(title,text);
+    const buttons=[];
+    for(const [mode,label] of [['register','新建账户'],['update','更新密码'],['skip','忽略']]) {
+      if(result==='renew' && mode==='register') continue;
+      const button=document.createElement('button');
+      button.type='button';button.textContent=label;buttons.push(button);
+      button.onclick=async event=>{
+        if(!event.isTrusted || event.button!==0 || notification!==panel || document.hidden || button.disabled) return;
+        event.stopPropagation();
+        buttons.forEach(b=>b.disabled=true);
+        const answer=await send('reminderAction',{mode,until}).catch(()=>null);
+        if(notification!==panel) return;
+        if(['opened','dismissed'].includes(answer?.result)) return closeNotice();
+        text.textContent=answer?.text||'请重新打开孔钥扩展。';
+        buttons.forEach(b=>b.disabled=false);
+      };
+      card.append(button);
+    }
+    root.append(style,card);
+    document.documentElement.append(panel);
+    noticeTimer=setTimeout(closeNotice,Math.min(18000,until-Date.now()));
+  }
+  document.addEventListener('keydown',e=>{if(e.isTrusted && e.key==='Escape')closeNotice();},{capture:true,signal});
+  window.addEventListener('pagehide',closeNotice,{signal});
+  send('notice').then(remind).catch(()=>{});
   // A single-page login can replace the active input without a navigation.
   let pending=0;
   const observe=new MutationObserver(()=>{
@@ -123,11 +156,13 @@
     if(!e.isTrusted || !navigator.userActivation.hasBeenActive || form===filled ||
        !(form instanceof HTMLFormElement) || new URL(e.submitter?.formAction && e.submitter.hasAttribute('formaction') ? e.submitter.formAction : form.action,location.href).origin!==location.origin) return;
     const passwords=Array.from(form.elements).filter(x=>x.type==='password' && !x.disabled);
-    if(!passwords.length) return;
-    const descriptor=x=>[x.autocomplete,x.placeholder,x.name,x.id,x.getAttribute('aria-label')].join(' ');
+    if(!passwords.length || passwords.every(x=>/one-time-code/i.test(x.autocomplete))) return;
+    const descriptor=x=>[x.autocomplete,x.placeholder,x.name,x.id,x.getAttribute('aria-label'),
+      ...Array.from(x.labels||[],label=>label.textContent?.slice(0,120)),
+      ...(x.getAttribute('aria-labelledby')||'').split(/\s+/).filter(Boolean).slice(0,4).map(id=>document.getElementById(id)?.textContent?.slice(0,120))].join(' ');
     const update=passwords.some(x=>/new-password|新密码|确认密码|new[_ -]?pass/i.test(descriptor(x))) &&
       passwords.some(x=>/current-password|旧密码|原密码|当前密码|old[_ -]?pass/i.test(descriptor(x)));
-    send('submitted',{update}).then(r=>{if(r?.result==='savedHint') remind(update?'renew':'remember');}).catch(()=>{});
+    send('submitted',{update}).then(remind).catch(()=>{});
   },{capture:true,signal});
   if(document.hasFocus()) focus(document.activeElement);
 })();

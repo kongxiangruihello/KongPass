@@ -9,11 +9,17 @@ struct WebPanel: View {
     @State private var search = ""
     @State private var selection: UUID?
     @State private var confirm = false
+    @State private var switchMode = false
     private var otp: Bool { request.kind == .otp }
     private var preparing: Bool { request.kind == .prepare || request.kind == .change }
-    private var registering: Bool { request.kind == .register || request.kind == .prepare }
+    private var registering: Bool { (request.kind == .register || request.kind == .prepare) != switchMode }
+    private var canSwitch:Bool { !otp && !browsing }
     private var browsing: Bool { request.kind == .matches }
     private var title: String {
+        if canSwitch {
+            if preparing { return registering ? "注册 · 生成密码" : "改密 · 生成密码" }
+            return registering ? "保存新账户" : "更新登录密码"
+        }
         switch request.kind {
         case .otp: return "复制动态验证码"
         case .prepare: return "注册 · 生成密码"
@@ -51,7 +57,7 @@ struct WebPanel: View {
             dismiss()
         } else {
             var draft = item
-            if preparing { draft.password = PasswordRecipe().generate() }
+            draft.password = preparing ? PasswordRecipe().generate() : ""
             choose(draft)
         }
     }
@@ -74,7 +80,7 @@ struct WebPanel: View {
         let rows = matches
         let selected = rows.first { $0.id == selection }
         VStack(alignment:.leading,spacing:14) {
-            Label(title,systemImage:"globe").font(Ink.heading).foregroundStyle(Ink.type)
+            DeskTitle(title:title,symbol:"globe")
             Text(verbatim:request.site.origin).font(.headline).textSelection(.enabled)
             HStack {
                 Text(verbatim:s.slot.name + " · " + String(rows.count) + " 项匹配").lineLimit(1)
@@ -83,9 +89,29 @@ struct WebPanel: View {
                     Text("请求剩余 \(max(0,Int(request.expires.timeIntervalSince(context.date)))) 秒").monospacedDigit()
                 }
             }.foregroundStyle(.secondary)
+            if canSwitch {
+                Picker("保存方式",selection:Binding(get:{ registering },set:{ value in
+                    if value != registering { switchMode.toggle(); selection = nil; search = "" }
+                })) {
+                    Text("新建账户").tag(true)
+                    Text("更新已有账户").tag(false)
+                }.labelsHidden().pickerStyle(.segmented)
+            }
             if registering {
                 Text(preparing ? "下一步生成新账户草稿。填好用户名后复制新密码，网站接受后再保存。" : "确认登录或注册成功后，核对网站并在孔钥内录入账户。网页输入的密码不会自动保存。")
-                if !rows.isEmpty { Text("此站点已有匹配记录，请先核对，避免重复创建。").foregroundStyle(.orange) }
+                if !rows.isEmpty {
+                    Text("此站点已有匹配记录，选中原账户可直接切换到更新。").foregroundStyle(.orange)
+                    ScrollView {
+                        LazyVStack(alignment:.leading) {
+                            ForEach(rows) { item in
+                                Button {
+                                    switchMode.toggle()
+                                    selection = item.id
+                                } label: { row(item).contentShape(Rectangle()) }.buttonStyle(.plain)
+                            }
+                        }
+                    }.frame(height:120)
+                }
             } else {
                 TextField("搜索名称、拼音、用户名或分类",text:$search).textFieldStyle(.roundedBorder)
                 List(rows,selection:$selection) { item in row(item) }
@@ -114,7 +140,7 @@ struct WebPanel: View {
                     if browsing || otp || preparing { proceed() } else { confirm = true }
                 }.buttonStyle(.borderedProminent).disabled(!registering && selected == nil)
             }
-        }.padding(24).frame(width:490)
+        }.padding(22).frame(width:540).background(Ink.page).tint(Ink.jade)
         .onAppear { if rows.count == 1 { selection = rows.first?.id } }
         .onChange(of:search) { selection = nil }
         .alert(registering ? "已在网站成功登录或注册？" : "已在网站修改密码？",isPresented:$confirm) {

@@ -16,7 +16,7 @@ async function setupHints(tab) {
   try {
     const key=pendingKey(tab.id);
     const note=(await chrome.storage.session.get(key))[key];
-    if(note && note.until>Date.now() && await enabled(hintSite(note.origin))) {
+    if(note && note.origin===hintSite(tab.url)?.origin && note.until>Date.now() && await enabled(hintSite(note.origin))) {
       el('reminder').hidden=false;
       el('source').textContent=note.origin;
       el('question').textContent=note.update?'改密成功了吗？确认后在孔钥中更新。':'登录或注册成功了吗？确认后在孔钥中手动保存。';
@@ -24,13 +24,15 @@ async function setupHints(tab) {
       for(const [id,action] of [['saveNew','register'],['renew','update'],['skip',null]]) {
         el(id).onclick=async()=>{
           const latest=(await chrome.storage.session.get(key))[key];
-          if(latest?.until!==note.until || note.until<=Date.now() || !await enabled(hintSite(note.origin))) {
+          const current=await chrome.tabs.get(tab.id);
+          if(!current.active || current.pendingUrl || hintSite(current.url)?.origin!==note.origin || latest?.origin!==note.origin || latest?.until!==note.until || note.until<=Date.now() || !await enabled(hintSite(note.origin))) {
             status.textContent='提醒已过期。';return;
           }
           if(action) {
             const reply=await chrome.runtime.sendNativeMessage('com.kongoffice.kongpass',{action,target:note.origin}).catch(()=>null);
             if(reply?.status!=='opened'){status.textContent='无法打开孔钥，请检查本机连接。';return;}
           }
+          if((await chrome.storage.session.get(key))[key]?.until!==note.until) return;
           await chrome.storage.session.remove(key);
           await chrome.action.setBadgeText({tabId:tab.id,text:''});
           el('reminder').hidden=true;

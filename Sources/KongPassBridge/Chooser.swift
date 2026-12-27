@@ -11,10 +11,11 @@ private struct Chooser:View {
     let finish:(Item?,Bool)->Void
     @State private var search = ""
     @State private var index = 0
+    @State private var primaryOnly = false
     @State private var follow = false
     @FocusState private var focused:Bool
     var body:some View {
-        let indices = Site.choiceIndices(rows,query:search)
+        let indices = Site.choiceIndices(rows,query:search).filter { !primaryOnly || Site(rows[$0].site,saved:true)?.origin == origin }
         VStack(alignment:.leading,spacing:10) {
             HStack {
                 Image(systemName:"key.fill").foregroundStyle(.white).frame(width:30,height:30).background(.blue,in:RoundedRectangle(cornerRadius:8))
@@ -24,6 +25,9 @@ private struct Chooser:View {
                 }
                 Spacer()
             }
+            if rows.count > 1 {
+                Toggle("仅显示主网站匹配",isOn:$primaryOnly).onChange(of:primaryOnly) { index = 0; focused = true }
+            }
             TextField("名称、用户名、拼音或分类",text:$search).textFieldStyle(.roundedBorder).focused($focused)
                 .onChange(of:search) { index = 0 }
                 .onKeyPress(.upArrow) { index = max(0,index-1);return .handled }
@@ -32,6 +36,7 @@ private struct Chooser:View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing:4) {
+                        if indices.isEmpty { Text("无匹配账户，请调整搜索或筛选条件").foregroundStyle(.secondary).padding() }
                         ForEach(indices.indices,id:\.self) { n in
                             let item = rows[indices[n]]
                             Button { index = n; focused = true } label: {
@@ -43,6 +48,7 @@ private struct Chooser:View {
                                         Text(verbatim:item.login + " · " + item.category).foregroundStyle(.secondary)
                                     }.lineLimit(1).truncationMode(.middle)
                                     Spacer()
+                                    Text(Site(item.site,saved:true)?.origin == origin ? "主站" : "关联").font(.caption).foregroundStyle(.secondary)
                                     if n < 3 { Text("⌘\(n+1)").font(.caption).foregroundStyle(.secondary) }
                                     if n == index { Image(systemName:"checkmark").foregroundStyle(.blue) }
                                 }.padding(9).background(index == n ? Color.blue.opacity(0.14) : Color.clear,in:RoundedRectangle(cornerRadius:9)).contentShape(Rectangle())

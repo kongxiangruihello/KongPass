@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as work,sync_playwright() as p:
     ctx=p.chromium.launch_persistent_context(work+'/profile',channel='chromium',headless=True,
         args=['--disable-extensions-except='+str(d),'--load-extension='+str(d)])
     w=ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event('serviceworker',timeout=15000)
-    w.evaluate("""()=>{self.calls=[];chrome.runtime.sendNativeMessage=async(h,m)=>{calls.push(m);return {origin:m.origin,status:'ok',login:'sample',password:'demo'}}}""")
+    w.evaluate("""()=>{self.calls=[];chrome.runtime.sendNativeMessage=async(h,m)=>{calls.push(m);if(m.action)return {status:'opened'};return {origin:m.origin,status:'ok',login:'sample',password:'demo'}}}""")
     w.evaluate("""()=>{chrome.runtime.connectNative=host=>{
       let onmessage,closed;
       return {onMessage:{addListener(fn){onmessage=fn},removeListener(){}},
@@ -49,13 +49,26 @@ with tempfile.TemporaryDirectory() as work,sync_playwright() as p:
     page.wait_for_timeout(700)
     data=w.evaluate('chrome.storage.session.get(null)')
     assert len(data)==1 and set(next(iter(data.values())))=={'origin','until','update'}
+    notice=page.locator('html>div[style*="pointer-events: none"]')
+    def confirm_notice(action):
+        expect(notice).to_be_visible()
+        rect=notice.bounding_box()
+        page.mouse.click(rect['x']+48,rect['y']+rect['height']-30)
+        expect(notice).to_have_count(0)
+        assert w.evaluate('calls.at(-1)')=={'target':'https://login.example.org','action':action}
+        assert not w.evaluate('chrome.storage.session.get(null)')
+    confirm_notice('register')
+    page.evaluate("""()=>{document.body.innerHTML=`<form onsubmit="event.preventDefault()"><label>原密码<input type=password></label><label>新密码<input type=password></label><button>Change</button></form>`}""")
+    page.locator('button').click()
+    confirm_notice('update')
+    print('Native save and change prompts, no submitted credential transfer OK')
     page.evaluate('''()=>{document.body.innerHTML=`<form><label for="campus">统一认证账号：</label><input id="campus"><input aria-labelledby="cap"><span id="cap">图形码</span></form><form><input type="text"></form>`}''')
     page.locator('#campus').click()
     expect(host).to_be_visible()
     page.keyboard.press('Escape')
     page.locator('[aria-labelledby=cap]').click()
     expect(host).to_have_count(0)
-    assert len(w.evaluate('calls'))==1
+    assert len(w.evaluate('calls'))==3
     print('SSO labels, first step and captcha exclusion OK')
     page.goto('https://other.example.org/login')
     user.click()
