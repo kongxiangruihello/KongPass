@@ -3,9 +3,10 @@ import Charts
 import VaultCore
 
 private enum Measure:String,CaseIterable {
-    case affected = "密码风险", weak = "弱密码", reuse = "重复密码", codes = "验证码异常", sites = "网址异常"
+    case score = "得分", affected = "密码风险", weak = "弱密码", reuse = "重复密码", codes = "验证码异常", sites = "网址异常"
     func value(_ p:SecuritySample) -> Int {
         switch self {
+        case .score: return p.passwordScore ?? 0
         case .affected: return p.affected
         case .weak: return p.weak
         case .reuse: return p.reused
@@ -17,7 +18,7 @@ private enum Measure:String,CaseIterable {
 
 private struct RiskPlot:View {
     let samples:[SecuritySample]
-    @State private var measure = Measure.affected
+    @State private var measure = Measure.score
     @State private var length = 30
     @State private var selected:String?
     private func comparison(_ a:SecuritySample,_ b:SecuritySample) -> String {
@@ -26,7 +27,7 @@ private struct RiskPlot:View {
         return "与 \(a.day) 相比\(change) · 登录账户总数 \(a.total) → \(b.total)"
     }
     var body:some View {
-        let points = Array(samples.suffix(length))
+        let points = Array(samples.suffix(length)).filter { measure != .score || $0.total > 0 }
         VStack(alignment:.leading,spacing:9) {
             HStack {
                 Picker("指标",selection:$measure) {
@@ -39,23 +40,23 @@ private struct RiskPlot:View {
             if let latest = points.last, let first = points.first {
                 let point = points.first { $0.day == selected } ?? latest
                 HStack {
-                    Text("\(point.day)　\(measure.value(point)) / \(point.total) 个账户").monospacedDigit().bold()
+                    Text(measure == .score ? "\(point.day)　\(measure.value(point)) 分" : "\(point.day)　\(measure.value(point)) / \(point.total) 个账户").monospacedDigit().bold()
                     Spacer()
                     if point.id != first.id { Text(comparison(first,point)).font(.caption).foregroundStyle(.secondary) }
                 }
                 if points.count > 1 {
                     Chart(points) { p in
-                        BarMark(x:.value("记录日期",p.day),y:.value("账户数",measure.value(p)))
+                        BarMark(x:.value("记录日期",p.day),y:.value(measure == .score ? "分数" : "账户数",measure.value(p)))
                             .foregroundStyle(p.id == point.id ? Ink.brass : Ink.jade)
                     }
-                    .chartYScale(domain:0...max(1,points.map { measure.value($0) }.max() ?? 1))
+                    .chartYScale(domain:0...(measure == .score ? 100 : max(1,points.map { measure.value($0) }.max() ?? 1)))
                     .chartXAxis(.hidden).chartXSelection(value:$selected).frame(height:100)
                     HStack { Text(first.day); Spacer(); Text("拖动图表核对日期"); Spacer(); Text(latest.day) }
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
                     Text("已记录首个样本。在另一天解锁后即可比较。").foregroundStyle(.secondary)
                 }
-            }
+            } else { Text("暂无可比较的样本，空库不计算得分。").foregroundStyle(.secondary) }
             Text("仅显示有记录的日期。密码风险为弱密码或重复密码账户的去重数，含已忽略项。增删账户也会改变数量。")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
         }.onChange(of:length) { selected = nil }
@@ -66,6 +67,9 @@ struct SecurityDesk:View {
     @ObservedObject var s:Store
     @Environment(\.dismiss) private var dismiss
     @State private var includeMuted = false
+    @State private var scope = RiskScope.all
+    @State private var showTrend = false
+    @State private var query = ""
     @State private var priorityOnly = false
     @State private var clear = false
     @State private var tasks:[SecurityTask]?
@@ -102,12 +106,16 @@ struct SecurityDesk:View {
                     SiteBadge(item:item,side:36)
                     VStack(alignment:.leading,spacing:5) {
                         HStack {
+                            if entry.urgent { Text("优先").font(.caption.bold()).foregroundStyle(Ink.brass) }
                             if entry.important { Image(systemName:"shield.fill").foregroundStyle(Ink.brass).accessibilityLabel("重要账户") }
                             Text(verbatim:item.name).bold()
                             Text(verbatim:item.login).foregroundStyle(.secondary)
                         }.lineLimit(1)
                         Text(entry.issues.map(\.title).joined(separator:" · ") + (entry.muted ? " · 含已忽略项" : ""))
                             .font(.callout.weight(.medium)).foregroundStyle(Ink.brass)
+                        if entry.issues.contains(.weak), let reason = Audit.reason(item) {
+                            Text(reason).font(.caption).foregroundStyle(.secondary)
+                        }
                         Text(entry.advice).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                     }
                     Spacer()
@@ -116,28 +124,50 @@ struct SecurityDesk:View {
             }.buttonStyle(DeskButton())
         }
     }
+    private func checklist(_ round:SecurityRound) -> some View {
+        VStack(alignment:.leading,spacing:9) {
+            Picker("筛选",selection:$scope) {
+                ForEach(RiskScope.allCases.filter { round.initial > 0 || ($0 != .new && $0 != .remaining) },id:\.self) { key in
+                    Text(key.rawValue).tag(key)
+                }
+            }.pickerStyle(.segmented).labelsHidden()
+            HStack {
+                TextField("搜索账户名或用户名",text:$query)
+                Toggle("仅重要账户",isOn:$priorityOnly)
+                Toggle("包含已忽略项",isOn:$includeMuted)
+            }
+            Text("重要账户的密码问题及同时命中弱密码和复用的账户优先。点击整行查看详情。")
+                .font(.caption).foregroundStyle(.secondary)
+            if let tasks {
+                let list = tasks.filter { entry in
+                    guard (!priorityOnly || entry.important), scope.matches(entry,round:round) else { return false }
+                    guard !query.isEmpty else { return true }
+                    guard let item = s.catalog.item(entry.id) else { return false }
+                    return item.name.localizedStandardContains(query) || item.login.localizedStandardContains(query)
+                }
+                Text("当前筛选 · \(list.count) 个账户").font(.caption.bold()).foregroundStyle(Ink.jade)
+                if list.isEmpty { Text("当前条件下没有待处理项。").padding() }
+                LazyVStack(spacing:7) { ForEach(list) { entry in row(entry) } }
+            } else { ProgressView("正在整理…") }
+        }
+    }
     var body:some View {
         let key = Key(revision:s.catalog.revision,muted:includeMuted,important:s.review.important)
+        let round = SecurityRound(s.catalog,baseline:s.review.securityBaseline)
         VStack(alignment:.leading,spacing:12) {
-            DeskTitle(title:"风险趋势与整改",symbol:"shield.lefthalf.filled")
+            DeskTitle(title:"智能密码安全中心",symbol:"shield.lefthalf.filled")
             if s.reviewUnavailable { Text(s.removalWarning).foregroundStyle(.orange) }
+            Picker("视图",selection:$showTrend) {
+                Text("风险与整改").tag(false)
+                Text("得分与趋势").tag(true)
+            }.pickerStyle(.segmented).labelsHidden()
             ScrollView {
                 VStack(alignment:.leading,spacing:13) {
-                    history
-                    HStack {
-                        Text("整改清单").font(Ink.heading)
-                        Spacer()
-                        Toggle("仅重要账户",isOn:$priorityOnly)
-                        Toggle("包含已忽略项",isOn:$includeMuted)
+                    if showTrend { history }
+                    else {
+                        RoundSummary(s:s,round:round,scope:$scope,includeMuted:$includeMuted)
+                        checklist(round)
                     }
-                    Text("采用安全中心规则。重要账户优先，其次按密码复用、弱密码和其他问题排序。点击打开详情。")
-                        .font(.caption).foregroundStyle(.secondary)
-                    if let tasks {
-                        let list = priorityOnly ? tasks.filter(\.important) : tasks
-                        Text("共 \(list.count) 个账户").font(.caption.bold()).foregroundStyle(Ink.jade)
-                        if list.isEmpty { Text("当前条件下没有待处理项。").padding() }
-                        LazyVStack(spacing:7) { ForEach(list) { entry in row(entry) } }
-                    } else { ProgressView("正在整理…") }
                 }.padding(2)
             }
             HStack {
@@ -145,12 +175,12 @@ struct SecurityDesk:View {
                 Spacer()
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-        }.padding(20).frame(width:720,height:560).background(Ink.page).tint(Ink.jade)
+        }.padding(20).frame(width:750,height:625).background(Ink.page).tint(Ink.jade)
         .task(id:key) {
             tasks = nil
             let audit = s.audit, token = s.generation
             let list = await Task.detached(priority:.userInitiated) {
-                SecurityTask.queue(audit,important:key.important,includeMuted:key.muted)
+                SecurityTask.ranked(audit,important:key.important,includeMuted:key.muted)
             }.value
             if !Task.isCancelled && token == s.generation { tasks = list }
         }

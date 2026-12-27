@@ -5,6 +5,7 @@ import CryptoKit
 public struct ReviewPlan: Codable, Equatable {
     public var important = Set<UUID>()
     public var baseline = Set<UUID>()
+    public var securityBaseline:Set<UUID>?
     public var visits = [UUID:Date]()
     public var track = false
     public var history:[SecuritySample]?

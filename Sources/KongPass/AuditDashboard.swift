@@ -63,7 +63,7 @@ struct AuditDashboard: View {
                 .foregroundStyle(.white).background(Ink.cover,in:RoundedRectangle(cornerRadius:14))
             Button(action:security) {
                 HStack {
-                    Label("风险趋势与整改",systemImage:"chart.xyaxis.line")
+                    Label("智能密码安全中心",systemImage:"chart.xyaxis.line")
                     Spacer()
                     Text("\(audit.total - audit.passed) 个弱密码或复用账户").font(.caption)
                     Image(systemName:"chevron.right")
