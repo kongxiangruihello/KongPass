@@ -173,7 +173,7 @@ struct Gate: View {
                 }.buttonStyle(.link)
             }
             if s.busy { ProgressView().controlSize(.small) }
-            Text("4.3.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("4.4.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:316).padding(26)
                 .paperPanel(20)
                 .shadow(color:.black.opacity(0.07),radius:18,y:8)
@@ -200,6 +200,9 @@ struct Gate: View {
 
 struct LibraryView: View {
     @ObservedObject var s: Store
+    @AppStorage("showTimeline44") private var showTimeline = false
+    @AppStorage("showFolders44") private var showFolders = true
+    @AppStorage("showTags44") private var showTags = false
     @State private var filter: String? = "*"
     @State private var selected: UUID?
     @State private var query = ""
@@ -269,33 +272,38 @@ struct LibraryView: View {
                     Label("置顶",systemImage:"pin.fill").badge(s.catalog.counts["pins",default:0]).tag("pins")
                     Label("到期提醒",systemImage:"calendar.badge.clock").badge(s.catalog.expiring.count).tag("expiry")
                     Label("密码复核",systemImage:"bell").badge(s.catalog.reviewIDs.count).tag("due")
+                    Label("收藏",systemImage:"star.fill").badge(s.catalog.counts["+",default:0]).tag("+")
                     Label("最近使用",systemImage:"clock").tag("recent")
+                }
+                Section("近期与重复",isExpanded:$showTimeline) {
                     Label("最近添加",systemImage:"calendar.badge.plus").badge(s.catalog.counts["added",default:0]).tag("added")
                     Label("最近修改",systemImage:"pencil.circle").badge(s.catalog.counts["modified",default:0]).tag("modified")
                     Label("重复账户",systemImage:"square.on.square").badge(s.catalog.duplicates.count).tag("duplicates")
-                    Label("收藏",systemImage:"star").badge(s.catalog.counts["+",default:0]).tag("+")
+
                 }
                 AssetNavigation(catalog:s.catalog,cabinet:{ cabinetOpen = true },wallet:{ walletOpen = true },open:{ ledger = true })
                 SmartSection(s:s,filter:$filter,smart:$smart)
-                Section("分类") {
+                Section("分类",isExpanded:$showFolders) {
                     ForEach(categories,id: \.self) { name in
                         FolderRow(s:s,name:name) { sourceCategory = name; moving = true }.tag("c:" + name)
                     }
                 }
+                Section("管理与安全") {
                 Button("账户整理…",systemImage:"tray.full") { organizeOpen = true }
                     .buttonStyle(.plain)
                 Button("账户检查…",systemImage:"checklist.checked") { reviewOpen = true }
                     .buttonStyle(.plain).keyboardShortcut("i",modifiers:[.command,.shift])
                 Button("智能密码安全中心…",systemImage:"chart.xyaxis.line") { securityOpen = true }
                     .buttonStyle(.plain)
+                }
                 SecuritySection(audit:s.audit)
                 if !tags.isEmpty {
-                    Section("标签") {
+                    Section("标签",isExpanded:$showTags) {
                         ForEach(tags,id: \.self) { t in Label { Text(verbatim:t) } icon: { Image(systemName:"tag.fill").foregroundStyle(accent(t)) }.badge(s.catalog.counts["t:" + t,default:0]).tag("t:" + t) }
                     }
                 }
             }
-            .listStyle(.sidebar)
+            .listStyle(.sidebar).tint(Ink.jade)
             .safeAreaInset(edge:.top,spacing:0) {
                 HStack(spacing:9) {
                     KeyTile(side:31)
@@ -361,8 +369,9 @@ struct LibraryView: View {
                 }, delete:{ deleting = i }).id(i.id)
             } else {
                 Overview(security:{ securityOpen = true },name:s.slot.name,catalog:s.catalog,recent:s.recent.ids,openItem:{ s.requested = $0 },generate:{ s.generatorOpen = true },filter:{ key in
-                    filter = key; query = ""; selected = nil
-                },create:{ create(.login) },migrate:{ importing = true })
+                    marked.removeAll(); filter = key; query = ""; selected = nil
+                },create:{ create(.login) },migrate:{ importing = true },organize:{ organizeOpen = true },
+                   wallet:{ walletOpen = true },cabinet:{ cabinetOpen = true })
             }
         }
         .toolbarBackground(Ink.rail,for:.windowToolbar)
@@ -427,8 +436,12 @@ struct LibraryView: View {
             }
         }
         .onChange(of:term) { marked.removeAll() }
-        .onChange(of:filter) { marked.removeAll() }
-        .onChange(of:cards) { marked.removeAll() }
+        .onChange(of:filter) {
+            marked.removeAll()
+            if ["added","modified","duplicates"].contains(filter ?? "") { showTimeline = true }
+            if filter?.hasPrefix("c:") == true { showFolders = true }
+            if filter?.hasPrefix("t:") == true { showTags = true }
+        }
         .onChange(of:s.catalog.revision) { marked.removeAll() }
         .sheet(isPresented:$batch) {
             BatchView(s:s,rows:rows,preselected:marked.count > 1 ? marked : [])
@@ -478,4 +491,10 @@ struct LibraryView: View {
         } message: { i in Text(i.name + " 将从当前库移除。下次手动同步可能把删除操作传到另一台 Mac。") }
     }
 }
+#if DEBUG
+if CommandLine.arguments.contains("--layout-check") && ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" {
+    MainActor.assumeIsolated { LayoutCheck.run() }
+    exit(0)
+}
+#endif
 KongPass.main()

@@ -3,11 +3,12 @@ import VaultCore
 
 struct AssetNavigation:View {
     let catalog:Catalog
+    @AppStorage("showAssets44") private var expanded = true
     let cabinet:()->Void
     let wallet:()->Void
     let open:()->Void
     var body:some View {
-        Section("数字资产") {
+        Section("数字资产",isExpanded:$expanded) {
             Button("私人加密文件柜…",systemImage:"archivebox.fill",action:cabinet).buttonStyle(.plain)
             Button("证件与卡包…",systemImage:"wallet.bifold",action:wallet).buttonStyle(.plain)
             Button("模板与订阅台账…",systemImage:"square.grid.2x2",action:open)

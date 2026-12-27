@@ -4,8 +4,9 @@ import UniformTypeIdentifiers
 
 struct SecuritySection: View {
     let audit: Audit
+    @AppStorage("showFindings44") private var expanded = false
     var body: some View {
-        Section("安全中心 · 本机检查") {
+        Section("安全筛选",isExpanded:$expanded) {
             Label("待检查账户",systemImage:"checkmark.shield").badge(audit.flagged.count).tag("risk")
             ForEach(Finding.allCases,id:\.rawValue) { finding in
                 Label(finding.title,systemImage:finding.symbol).badge(audit.ids(finding).count).tag(finding.rawValue)

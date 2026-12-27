@@ -12,9 +12,7 @@ extension Kind {
         }
     }
     func badge(_ side: CGFloat) -> some View {
-        Image(systemName:symbol).font(.system(size:side*0.46,weight:.medium))
-            .foregroundStyle(tint).frame(width:side,height:side)
-            .background(tint.opacity(0.13),in:RoundedRectangle(cornerRadius:side*0.27))
+        LibraryTile(symbol:symbol,side:side)
     }
 }
 
@@ -76,46 +74,13 @@ struct Detail: View {
     }
     var body: some View {
         ScrollView {
-            VStack(alignment:.leading,spacing:18) {
-                HStack(spacing:12) {
-                    SiteBadge(item:item,side:48)
-                    VStack(alignment:.leading,spacing:5) {
-                        Text(verbatim:item.name).font(.system(.title2,design:.serif).weight(.semibold)).lineLimit(3)
-                        Text(item.assetTitle == item.category ? item.assetTitle : item.assetTitle + "  ·  " + item.category).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button(item.isPinned ? "取消置顶" : "置顶",systemImage:item.isPinned ? "pin.fill" : "pin") { s.togglePin(item.id) }
-                        .labelStyle(.iconOnly).help(item.isPinned ? "取消置顶" : "置顶")
-                    Button(item.star ? "取消收藏" : "收藏",systemImage:item.star ? "star.fill" : "star",action:favorite)
-                        .labelStyle(.iconOnly).foregroundStyle(Ink.brass)
-                    Button("编辑",action:edit).keyboardShortcut("e").buttonStyle(.borderedProminent)
-                }
-                .vaultHeading(kind.tint)
+            VStack(alignment:.leading,spacing:13) {
+                RecordHeading(s:s,item:item,edit:edit,favorite:favorite)
                 if !item.login.isEmpty || !item.password.isEmpty || OTP(item.info.seed ?? "") != nil {
                     ViewThatFits(in:.horizontal) {
                         copyActions.fixedSize(horizontal:true,vertical:false)
                         copyActions.labelStyle(.iconOnly)
-                    }
-                }
-                if let date = item.info.modifiedAt ?? item.info.addedAt {
-                    Text((item.info.modifiedAt == nil ? "添加于 " : "修改于 ") + date.formatted(date:.abbreviated,time:.shortened))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                if item.isSubscription { RenewalSummary(s:s,item:item,edit:edit) }
-                else if kind.hasDeadline { DocumentSummary(s:s,item:item,edit:edit) }
-                if kind == .login {
-                    ImportantControl(s:s,item:item)
-                    AccountStatus(s:s,item:item,edit:edit)
-                }
-                if s.catalog.duplicates.contains(item.id) { MergePanel(s:s,item:item) }
-                Issues(s:s,item:item,edit:edit)
-                if !item.info.tags.isEmpty {
-                    LazyVGrid(columns:[GridItem(.adaptive(minimum:88),alignment:.leading)],alignment:.leading) {
-                        ForEach(item.info.tags,id:\.self) { tag in
-                            Text(verbatim:tag).font(.callout.weight(.medium)).foregroundStyle(accent(tag))
-                                .padding(.horizontal,10).padding(.vertical,5).background(accent(tag).opacity(0.12),in:Capsule())
-                        }
-                    }
+                    }.frame(maxWidth:.infinity,alignment:.leading).padding(10).paperPanel(11)
                 }
                 VStack(spacing:1) {
                     if !item.login.isEmpty { ValueRow(store:s,label:"用户名",value:item.login) }
@@ -147,6 +112,26 @@ struct Detail: View {
                         }.padding().paperPanel()
                     }
                 }
+                if let date = item.info.modifiedAt ?? item.info.addedAt {
+                    Text((item.info.modifiedAt == nil ? "添加于 " : "修改于 ") + date.formatted(date:.abbreviated,time:.shortened))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if item.isSubscription { RenewalSummary(s:s,item:item,edit:edit) }
+                else if kind.hasDeadline { DocumentSummary(s:s,item:item,edit:edit) }
+                if kind == .login {
+                    ImportantControl(s:s,item:item)
+                    AccountStatus(s:s,item:item,edit:edit)
+                }
+                if s.catalog.duplicates.contains(item.id) { MergePanel(s:s,item:item) }
+                Issues(s:s,item:item,edit:edit)
+                if !item.info.tags.isEmpty {
+                    LazyVGrid(columns:[GridItem(.adaptive(minimum:88),alignment:.leading)],alignment:.leading) {
+                        ForEach(item.info.tags,id:\.self) { tag in
+                            Text(verbatim:tag).font(.callout.weight(.medium)).foregroundStyle(accent(tag))
+                                .padding(.horizontal,10).padding(.vertical,5).background(accent(tag).opacity(0.12),in:Capsule())
+                        }
+                    }
+                }
                 FileList(s:s,files:item.info.files ?? [])
                 if let old = item.info.history, !old.isEmpty {
                     DisclosureGroup("密码历史（\(old.count)）") {
@@ -157,13 +142,15 @@ struct Detail: View {
                     }
                 }
                 if kind != .memo && !item.note.isEmpty {
-                    Text("备注").font(.caption).foregroundStyle(.secondary)
-                    Text(verbatim:item.note)
+                    VStack(alignment:.leading,spacing:7) {
+                        Label("备注",systemImage:"note.text").font(.headline).foregroundStyle(Ink.type)
+                        Text(verbatim:item.note).fixedSize(horizontal:false,vertical:true)
+                    }.frame(maxWidth:.infinity,alignment:.leading).padding(14).paperPanel()
                 }
                 Divider()
                 PatternButton(s:s,item:item)
                 Button("移入回收站…",role:.destructive,action:delete).buttonStyle(.borderless)
-            }.frame(maxWidth:800,alignment:.leading).padding(19).frame(maxWidth:.infinity)
+            }.frame(maxWidth:760,alignment:.leading).padding(15).frame(maxWidth:.infinity)
         }.background(Ink.page)
     }
 }

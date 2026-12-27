@@ -92,9 +92,13 @@ struct DeskButton:ButtonStyle {
         let label:ButtonStyleConfiguration.Label
         let pressed:Bool
         @State private var hover = false
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
         var body:some View {
             label.overlay(RoundedRectangle(cornerRadius:10).fill(Ink.jade.opacity(pressed ? 0.16 : hover ? 0.065 : 0))
-                .allowsHitTesting(false)).onHover { hover = $0 }
+                .allowsHitTesting(false))
+                .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(hover ? Ink.jade.opacity(0.45) : .clear).allowsHitTesting(false))
+                .animation(reduceMotion ? nil : .easeOut(duration:0.12),value:hover)
+                .onHover { hover = $0 }
         }
     }
 }
@@ -120,6 +124,7 @@ private struct Contours:Shape {
 struct VaultCover: View {
     let name:String
     var expanded = false
+    var summary:String? = nil
     var body: some View {
         HStack(spacing:10) {
             VStack(alignment:.leading,spacing:11) {
@@ -128,11 +133,11 @@ struct VaultCover: View {
                     .font(.system(size:expanded ? 38 : 26,weight:.semibold,design:.serif))
                     .lineLimit(2).minimumScaleFactor(0.68)
                 Rectangle().fill(Ink.gold).frame(width:32,height:1)
-                Label(expanded ? name : "本机加密存储",systemImage:"lock.fill")
+                Label(expanded ? name : (summary ?? "本机加密存储"),systemImage:"lock.fill")
                     .font(.callout).lineLimit(2).foregroundStyle(.white.opacity(0.93))
             }.frame(maxWidth:.infinity,alignment:.leading).layoutPriority(1)
             Dial().frame(width:expanded ? 124 : 84,height:expanded ? 124 : 84)
-        }.padding(expanded ? 26 : 21).foregroundStyle(.white)
+        }.padding(expanded ? 26 : 19).foregroundStyle(.white)
             .background {
                 ZStack {
                     Ink.cover

@@ -30,7 +30,7 @@ struct ItemBrowser: View {
                 SiteBadge(item:item,side:36)
                 title(item).layoutPriority(1)
                 Spacer(minLength:0)
-                HStack(spacing:4) { flags(item) }.font(.caption)
+                indicators(item)
                 if chosen { Image(systemName:"checkmark.circle.fill").foregroundStyle(Ink.jade).accessibilityLabel("已选中") }
             }.frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,10).padding(.vertical,10)
              .background(chosen ? Ink.jade.opacity(0.14) : Color.clear,in:RoundedRectangle(cornerRadius:10))
@@ -78,6 +78,12 @@ struct ItemBrowser: View {
         if s.audit.flagged.contains(item.id) { Image(systemName:"exclamationmark.triangle").foregroundStyle(.orange).help("请查看安全提示") }
         if item.star { Image(systemName:"star.fill").foregroundStyle(Ink.brass).help("收藏") }
     }
+    private func indicators(_ item:Item) -> some View {
+        ViewThatFits(in:.horizontal) {
+            HStack(spacing:4) { flags(item) }.fixedSize()
+            Image(systemName:"ellipsis.circle").foregroundStyle(.secondary).help("在详情中查看项目状态")
+        }.font(.caption)
+    }
     private func title(_ item: Item) -> some View {
         VStack(alignment:.leading,spacing:4) {
             HitLabel(value:item.name,query:query).font(.headline)
@@ -90,12 +96,17 @@ struct ItemBrowser: View {
         }.lineLimit(1)
     }
     private func card(_ item: Item) -> some View {
-        let active = selection == item.id
+        let active = selection == item.id || marked.contains(item.id)
         let shape = RoundedRectangle(cornerRadius:15,style:.continuous)
         let tint = Ink.jade
-        return Button { selection = item.id } label: {
+        return Button { choose(item.id,flags:NSEvent.modifierFlags) } label: {
             VStack(alignment:.leading,spacing:12) {
-                HStack { SiteBadge(item:item,side:36); Spacer(); flags(item) }.font(.caption)
+                HStack {
+                    SiteBadge(item:item,side:36)
+                    Spacer(minLength:2)
+                    indicators(item)
+                    if active { Image(systemName:"checkmark.circle.fill").foregroundStyle(Ink.jade).accessibilityLabel("已选中") }
+                }
                 title(item)
                 Divider()
                 HStack(spacing:5) {
@@ -107,48 +118,56 @@ struct ItemBrowser: View {
             .background(active ? tint.opacity(scheme == .dark ? 0.24 : 0.12) : Ink.paper,in:shape)
             .overlay(shape.strokeBorder(active ? tint : Color.secondary.opacity(scheme == .dark ? 0.35 : 0.19),lineWidth:active ? 2 : 1))
             .contentShape(shape)
-        }.buttonStyle(.plain).contextMenu { actions(item) }
-        .onDrag { s.beginDrag(item.id) } preview: { Label("移动项目",systemImage:"folder").padding(8) }
+        }.buttonStyle(DeskButton()).focusable(false).contextMenu { actions(item) }
+        .onDrag { s.beginDrag(item.id,selection:marked) } preview: { Label("移动项目",systemImage:"folder").padding(8) }
     }
-    var body: some View {
-        Group {
+    var body:some View {
+        GeometryReader { size in
+            let count = cards ? CardLayout.columns(width:Double(size.width)) : 1
             if rows.isEmpty {
-                ContentUnavailableView("没有匹配的项目",systemImage:"magnifyingglass",description:timeline == nil ? nil : Text("仅显示已记录日期的最新 50 项。旧项目可在全部项目中查找。"))
-            } else if cards {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVGrid(columns:[GridItem(.adaptive(minimum:184),spacing:12)],spacing:12) {
-                            ForEach(rows) { item in card(item).id(item.id) }
-                        }.padding(12)
-                    }.background(Ink.page)
-                    .onChange(of:selection,initial:true) { _,id in if let id { proxy.scrollTo(id) } }
-                }
+                ContentUnavailableView("没有匹配的项目",systemImage:"magnifyingglass",description:Text(timeline == nil ? "试试其他分类，或按 ⌘F 调整搜索词。" : "仅显示有日期的最新 50 项。"))
             } else {
-                ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(spacing:3) {
-                        ForEach(rows) { item in row(item).id(item.id) }
-                    }.padding(7)
-                }.background(Ink.paper).focusable().focused($active).focusEffectDisabled()
-                .onKeyPress(.upArrow) { move(-1); return .handled }
-                .onKeyPress(.downArrow) { move(1); return .handled }
-                .onKeyPress(characters:CharacterSet(charactersIn:"a")) { key in
-                    guard key.modifiers == .command else { return .ignored }
-                    marked = Set(rows.map(\.id))
-                    selection = rows.count == 1 ? rows.first?.id : nil
-                    anchor = rows.first?.id
-                    return .handled
-                }
-                .onChange(of:selection,initial:true) { _,id in if let id { proxy.scrollTo(id) } }
-                .onChange(of:cursor) { _,id in if marked.count > 1, let id { proxy.scrollTo(id) } }
-                }
+                browser(columns:count)
             }
         }
     }
-    private func move(_ direction:Int) {
-        let from = marked.count > 1 ? cursor : selection
-        if let id = results.step(from,direction:direction) {
-            choose(id,flags:NSEvent.modifierFlags.intersection(.shift))
+    private func browser(columns:Int) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                if cards {
+                    LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:12),count:columns),spacing:12) {
+                        ForEach(rows) { item in card(item).id(item.id) }
+                    }.padding(12)
+                } else {
+                    LazyVStack(spacing:3) {
+                        ForEach(rows) { item in row(item).id(item.id) }
+                    }.padding(7)
+                }
+            }.background(cards ? Ink.page : Ink.paper)
+            .focusable().focused($active).focusEffectDisabled()
+            .onKeyPress(.upArrow) { move(-1,columns:columns); return .handled }
+            .onKeyPress(.downArrow) { move(1,columns:columns); return .handled }
+            .onKeyPress(.leftArrow) { guard cards else { return .ignored }; move(-1); return .handled }
+            .onKeyPress(.rightArrow) { guard cards else { return .ignored }; move(1); return .handled }
+            .onKeyPress(.escape) { marked.removeAll(); selection = nil; anchor = nil; cursor = nil; return .handled }
+            .onKeyPress(characters:CharacterSet(charactersIn:"a")) { key in
+                guard key.modifiers == .command else { return .ignored }
+                marked = rows.count > 1 ? Set(rows.map(\.id)) : []
+                selection = rows.count == 1 ? rows.first?.id : nil
+                anchor = rows.first?.id
+                cursor = rows.last?.id
+                return .handled
+            }
+            .onChange(of:selection,initial:true) { _,id in if let id { proxy.scrollTo(id) } }
+            .onChange(of:cursor) { _,id in if marked.count > 1, let id { proxy.scrollTo(id) } }
+            .onChange(of:cards) {
+                if let id = selection ?? cursor { proxy.scrollTo(id,anchor:.center) }
+            }
         }
+    }
+    private func move(_ direction:Int,columns:Int = 1) {
+        let from = marked.count > 1 ? cursor : selection
+        let id = columns > 1 ? results.vertical(from,down:direction > 0,columns:columns) : results.step(from,direction:direction)
+        if let id { choose(id,flags:NSEvent.modifierFlags.intersection(.shift)) }
     }
 }

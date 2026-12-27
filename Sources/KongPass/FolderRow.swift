@@ -25,7 +25,8 @@ struct FolderRow: View {
         let tint = colors[colors.indices.contains(palette) ? palette : 0]
         let count = s.catalog.counts["c:" + name,default:0]
         Label { Text(verbatim:name).lineLimit(1) } icon: {
-            Image(systemName:icons[icons.indices.contains(icon) ? icon : 0]).foregroundStyle(tint)
+            Image(systemName:icons[icons.indices.contains(icon) ? icon : 0]).font(.system(size:12,weight:.semibold))
+                .foregroundStyle(tint).frame(width:22,height:22).background(tint.opacity(0.12),in:RoundedRectangle(cornerRadius:6))
         }
         .frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,3)
         .background(target ? tint.opacity(0.22) : Color.clear,in:RoundedRectangle(cornerRadius:6))

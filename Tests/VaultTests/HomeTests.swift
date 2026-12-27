@@ -67,3 +67,24 @@ extension HomeTests {
         XCTAssertTrue(results.clicked(ids[2],selected:ids[2],marked:[],anchor:nil,command:true,shift:false).isEmpty)
     }
 }
+
+extension HomeTests {
+    func testCardColumns() {
+        for (width,expected) in [(240,1),(403,1),(404,2),(410,2),(599,2),(600,3)] {
+            XCTAssertEqual(CardLayout.columns(width:Double(width)),expected)
+        }
+        XCTAssertEqual(CardLayout.columns(width:.nan),1)
+    }
+    func testCardSelectionAndPartialRow() {
+        let items = ["A","B","C","D","E"].map(login)
+        let ids = items.map { $0.id }
+        let results = BrowserResults(items)
+        XCTAssertNil(BrowserResults([]).vertical(nil,down:true,columns:3))
+        XCTAssertEqual(results.vertical(nil,down:false,columns:3),ids.last)
+        XCTAssertEqual(results.vertical(ids[2],down:true,columns:3),ids[4])
+        XCTAssertEqual(results.vertical(ids[4],down:true,columns:3),ids[4])
+        XCTAssertEqual(results.vertical(ids[4],down:false,columns:3),ids[1])
+        XCTAssertEqual(results.vertical(ids[1],down:false,columns:3),ids[1])
+        XCTAssertEqual(results.clicked(ids[1],selected:nil,marked:[ids[0],ids[3]],anchor:ids[3],command:true,shift:true),Set(ids.prefix(4)))
+    }
+}

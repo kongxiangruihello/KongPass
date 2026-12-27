@@ -44,9 +44,7 @@ struct SiteBadge: View {
         } else if item.info.type == .login && item.info.profile == nil {
             KeyTile(side:side)
         } else if let profile = item.info.profile {
-            Image(systemName:profile.family.symbol).font(.system(size:side*0.46,weight:.medium))
-                .foregroundStyle(Ink.jade).frame(width:side,height:side)
-                .background(Ink.jade.opacity(0.11),in:RoundedRectangle(cornerRadius:side*0.27))
+            LibraryTile(symbol:item.walletTemplate?.symbol ?? profile.family.symbol,side:side)
         } else { item.info.type.badge(side) }
     }
 }

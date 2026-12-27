@@ -60,3 +60,20 @@ extension BrowserResults {
         return [id]
     }
 }
+
+public enum CardLayout {
+    public static func columns(width:Double) -> Int {
+        guard width.isFinite, width > 0 else { return 1 }
+        return max(1,Int((min(width,10000)-12) / 196.0))
+    }
+}
+
+extension BrowserResults {
+    public func vertical(_ id:UUID?,down:Bool,columns:Int) -> UUID? {
+        guard let id, let n = positions[id] else { return down ? rows.first?.id : rows.last?.id }
+        let stride = min(rows.count,max(1,columns))
+        if !down { return n >= stride ? rows[n-stride].id : id }
+        if (n / stride + 1) * stride >= rows.count { return id }
+        return rows[min(rows.count-1,n+stride)].id
+    }
+}

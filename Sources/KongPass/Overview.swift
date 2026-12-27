@@ -66,7 +66,7 @@ struct Overview: View {
                     }.buttonStyle(.plain)
                 }
         case .summary:
-                LazyVGrid(columns:[GridItem(.adaptive(minimum:94),spacing:10)],spacing:10) {
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:88),spacing:10)],spacing:10) {
                     metric("全部项目","square.grid.2x2.fill",catalog.items.count,"*",Ink.jade)
                     metric("收藏","star.fill",catalog.counts["+",default:0],"+",Ink.brass)
                     metric("含附件","paperclip",catalog.counts["files",default:0],"files",.indigo)
@@ -84,34 +84,25 @@ struct Overview: View {
                 }.padding(16).paperPanel()
         }
     }
-    private var actions: some View {
-        HStack(spacing:8) {
-            Button("新建账户",systemImage:"plus",action:create).buttonStyle(.borderedProminent)
-            Button("生成密码",systemImage:"key",action:generate)
-            Button("导入 CSV…",systemImage:"square.and.arrow.down",action:migrate)
-            Spacer(minLength:0)
-            Button("首页布局",systemImage:"slider.horizontal.3") { customizing = true }
-                .labelStyle(.iconOnly).help("自定义首页布局")
-        }
-    }
+    let organize:()->Void
+    let wallet:()->Void
+    let cabinet:()->Void
     var body: some View {
         ScrollView {
-            VStack(alignment:.leading,spacing:20) {
-                VaultCover(name:name)
+            VStack(alignment:.leading,spacing:17) {
+                VaultCover(name:name,summary:"本机加密 · \(catalog.items.count) 项 · \(catalog.categories.count) 个分类")
                 HStack {
-                    Label("保险箱概览",systemImage:"square.grid.2x2")
-                        .font(.system(.title3,design:.serif).weight(.semibold))
+                    Label("常用操作",systemImage:"square.grid.2x2").font(Ink.heading).foregroundStyle(Ink.type)
                     Spacer()
-                    Text("\(catalog.items.count) 项 · \(catalog.categories.count) 个分类").font(.caption).foregroundStyle(.secondary)
+                    Button("首页布局",systemImage:"slider.horizontal.3") { customizing = true }
+                        .buttonStyle(.borderless).foregroundStyle(Ink.jade)
+                        .popover(isPresented:$customizing) { HomePanel(order:$order,hidden:$hidden) }
                 }
-                ViewThatFits(in:.horizontal) {
-                    actions.fixedSize(horizontal:true,vertical:false)
-                    actions.labelStyle(.iconOnly)
-                }.padding(11).paperPanel(12).popover(isPresented:$customizing) { HomePanel(order:$order,hidden:$hidden) }
+                HomeActions(create:create,generate:generate,migrate:migrate,organize:organize,wallet:wallet,cabinet:cabinet)
                 ForEach(HomeBlock.ordered(order),id:\.rawValue) { block in
                     if !hidden.split(separator:",").contains(Substring(block.rawValue)) { module(block) }
                 }
-            }.frame(maxWidth:910).padding(18).frame(maxWidth:.infinity)
+            }.frame(maxWidth:910).padding(15).frame(maxWidth:.infinity)
         }.background(Ink.page)
     }
 }
