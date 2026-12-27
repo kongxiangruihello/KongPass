@@ -89,12 +89,15 @@ struct Detail: View {
                     ForEach(item.info.otherSites ?? [],id:\.self) { site in
                         ValueRow(store:s,label:"关联网站",value:site)
                     }
-                    if kind == .memo && !item.note.isEmpty { ValueRow(store:s,label:"笔记正文",value:item.note,secret:true) }
-                    ForEach(item.info.fields) { f in
-                        if !f.value.isEmpty { ValueRow(store:s,label:f.label,value:f.value,secret:f.secret) }
+                    if kind == .memo && !item.note.isEmpty { ValueRow(store:s,label:item.isPerson ? "备注" : "笔记正文",value:item.note,secret:true) }
+                    if !item.isPerson {
+                        ForEach(item.info.fields) { f in
+                            if !f.value.isEmpty { ValueRow(store:s,label:f.label,value:f.value,secret:f.secret) }
+                        }
                     }
                 }.background(Ink.rule).clipShape(RoundedRectangle(cornerRadius:14))
                 .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(Ink.rule).allowsHitTesting(false))
+                if item.isPerson { PersonDetails(store:s,item:item) }
                 if let code = OTP(item.info.seed ?? "") {
                     TimelineView(.periodic(from:.now,by:1)) { time in
                         VStack(alignment:.leading,spacing:8) {
@@ -148,7 +151,7 @@ struct Detail: View {
                     }.frame(maxWidth:.infinity,alignment:.leading).padding(14).paperPanel()
                 }
                 Divider()
-                PatternButton(s:s,item:item)
+                if !item.isPerson { PatternButton(s:s,item:item) }
                 Button("移入回收站…",role:.destructive,action:delete).buttonStyle(.borderless)
             }.frame(maxWidth:760,alignment:.leading).padding(15).frame(maxWidth:.infinity)
         }.background(Ink.page)
@@ -225,8 +228,8 @@ struct Editor: View {
             }.vaultHeading(kind.tint).padding(.horizontal,16).padding(.top,12)
             Form {
                 Section {
-                    if item.info.profile == nil { ProfileUpgrade(item:$item) }
-                    TextField("名称",text:$item.name)
+                    if !item.isPerson && item.info.profile == nil { ProfileUpgrade(item:$item) }
+                    TextField(item.isPerson ? "姓名" : "名称",text:$item.name)
                     if kind == .login {
                         loginFields
                     }
@@ -240,16 +243,19 @@ struct Editor: View {
                         }
                     }
                     if kind == .login && Site(item.site,saved:true) != nil { IconPicker(item:$item) }
-                    if kind == .memo {
+                    if item.isPerson {
+                        TextField("备注（可选，详情中默认隐藏）",text:$item.note,axis:.vertical).lineLimit(3...12).autocorrectionDisabled()
+                    } else if kind == .memo {
                         TextField(item.assetFamily == .device ? "设备备注（可选）" : "笔记正文",text:$item.note,axis:.vertical).lineLimit(6...16).autocorrectionDisabled()
                     }
                     ForEach($item.info.fields) { $field in
-                        if field.preset {
+                        if field.preset && !item.isPerson {
                             if field.secret { SecureField(field.label,text:$field.value) }
                             else { TextField(field.label,text:$field.value) }
                         }
                     }
                 }
+                if item.isPerson { PersonFields(item:$item) }
                 if item.isSubscription { BillingEditor(item:$item) }
                 if kind.hasDeadline { DeadlineEditor(item:$item) }
                 if kind == .login {
@@ -283,6 +289,10 @@ struct Editor: View {
                                         let id = field.id
                                         item.info.fields.removeAll { $0.id == id }
                                     }.labelStyle(.iconOnly).buttonStyle(.borderless)
+                                }
+                                if item.isPerson {
+                                    TextField("分组（如会员卡）",text:Binding(
+                                        get:{ field.personGroup ?? "" },set:{ field.personGroup = $0 }))
                                 }
                                 if field.secret { SecureField("内容",text:$field.value) }
                                 else { TextField("内容",text:$field.value) }
@@ -349,5 +359,49 @@ private extension View {
             .overlay(alignment:.leading) {
                 Capsule().fill(tint).frame(width:3,height:38).allowsHitTesting(false)
             }
+    }
+}
+
+private struct PersonDetails: View {
+    @ObservedObject var store: Store
+    let item: Item
+
+    var body: some View {
+        ForEach(item.personGroups, id: \.self) { group in
+            let fields = item.info.fields.filter { $0.groupTitle == group && !$0.value.isEmpty }
+            if !fields.isEmpty {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(verbatim: group).font(.headline).foregroundStyle(Ink.jade)
+                    VStack(spacing: 1) {
+                        ForEach(fields) { field in
+                            ValueRow(store: store, label: field.label, value: field.value, secret: field.secret)
+                        }
+                    }.background(Ink.rule).clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+            }
+        }
+    }
+}
+
+private struct PersonFields: View {
+    @Binding var item: Item
+
+    var body: some View {
+        ForEach(item.personGroups, id: \.self) { group in
+            if item.info.fields.contains(where: { $0.preset && $0.groupTitle == group }) {
+                Section(group) {
+                    ForEach($item.info.fields) { $field in
+                        if field.preset && field.groupTitle == group {
+                            HStack {
+                                if field.secret { SecureField(field.label, text: $field.value) }
+                                else { TextField(field.label, text: $field.value) }
+                                Toggle("隐藏", isOn: $field.secret)
+                                    .toggleStyle(.checkbox).help("启用后在详情中遮挡，搜索时忽略内容")
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

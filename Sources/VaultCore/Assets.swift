@@ -128,7 +128,7 @@ extension Item {
         case .login:return nil
         }
     }
-    public var assetTitle:String { info.profile?.title ?? info.type.title }
+    public var assetTitle:String { isPerson ? "个人档案" : (info.profile?.title ?? info.type.title) }
     public var primaryTypeKey:String {
         if isSubscription { return "subscription" }
         if assetFamily == .device { return "device" }

@@ -137,6 +137,7 @@ public struct Catalog {
             }
             groups.insert(i.category)
             tally["c:" + i.category,default:0] += 1
+            if i.isPerson { tally["people",default:0] += 1 }
             tally["k:" + i.primaryTypeKey,default:0] += 1
             if let key = i.assetFamily?.key { tally[key,default:0] += 1 }
             if i.star { tally["+",default:0] += 1 }

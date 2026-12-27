@@ -43,6 +43,8 @@ struct SiteBadge: View {
             }.frame(width:side,height:side).clipShape(shape).help(host)
         } else if item.info.type == .login && item.info.profile == nil {
             KeyTile(side:side)
+        } else if item.isPerson {
+            LibraryTile(symbol:"person.crop.rectangle.stack",side:side)
         } else if let profile = item.info.profile {
             LibraryTile(symbol:item.walletTemplate?.symbol ?? profile.family.symbol,side:side)
         } else { item.info.type.badge(side) }

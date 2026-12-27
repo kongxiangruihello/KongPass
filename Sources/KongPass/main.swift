@@ -269,6 +269,7 @@ struct LibraryView: View {
                 } header: { Text("本机保险箱") }
                 Section("浏览") {
                     Label("全部项目",systemImage:"square.grid.2x2").badge(s.items.count).tag("*")
+                    Label("个人档案",systemImage:"person.crop.rectangle.stack").badge(s.catalog.counts["people",default:0]).tag("people")
                     Label("置顶",systemImage:"pin.fill").badge(s.catalog.counts["pins",default:0]).tag("pins")
                     Label("到期提醒",systemImage:"calendar.badge.clock").badge(s.catalog.expiring.count).tag("expiry")
                     Label("密码复核",systemImage:"bell").badge(s.catalog.reviewIDs.count).tag("due")
@@ -381,6 +382,7 @@ struct LibraryView: View {
             Button("密码生成器",systemImage:"key.fill") { s.generatorOpen = true }
                 .keyboardShortcut("g",modifiers:[.command,.shift]).help("密码生成器 ⇧⌘G")
             Menu {
+                Button("个人档案",systemImage:"person.crop.rectangle.stack") { draft = Item.person() }
                 TemplateMenu(s:s) { draft = $0 }
                 WalletMenu { draft = $0 }
                 ForEach(Kind.allCases,id: \.self) { kind in
@@ -389,7 +391,8 @@ struct LibraryView: View {
             } label: {
                 Label("新建项目",systemImage:"plus")
             } primaryAction: {
-                if let family = AssetFamily.allCases.first(where:{ $0.key == filter }) {
+                if filter == "people" { draft = Item.person() }
+                else if let family = AssetFamily.allCases.first(where:{ $0.key == filter }) {
                     if family.profiles.count == 1, let profile = family.profiles.first { draft = profile.make() }
                     else { ledger = true }
                 } else { create(Kind.allCases.first { filter == "k:" + $0.rawValue } ?? .login) }
