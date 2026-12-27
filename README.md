@@ -1,6 +1,16 @@
-# KongPass · 孔钥 4.5.0
+# KongPass 4.5.1
 
 macOS 15 及以上的本地密码保险箱。保险箱可离线使用。测试版仅使用模拟记录。请保留原有密码管理器及其备份。尚未完成独立安全审计，也未完成 Touch ID、睡眠和锁屏的实机验收。
+
+## 4.5.1 优先使用 Touch ID
+
+[下载 KongPass-4.5.1.zip](https://github.com/kongxiangruihello/KongPass/releases/download/v4.5.1/KongPass-4.5.1.zip) · [发布页及校验文件](https://github.com/kongxiangruihello/KongPass/releases/tag/v4.5.1)
+
+- 首次启用时，用主密码解锁，在「设置 → 安全与隐私 → 指纹解锁」中选择「验证指纹并启用」。打开已配置的保险箱时优先请求 Touch ID，取消后可用主密码。手动锁定后不会立即触发解锁。
+- 应用和扩展统一使用 KongPass 名称。更新已安装的扩展时，在「设置 → 浏览器与快捷键」中点击「配置并显示扩展文件夹」，再到 Chrome 或 Edge 的扩展管理页重新加载 KongPass 4.2.1。
+- 升级前请导出并验证加密备份。此版采用临时签名，未经 Apple 公证。下方保留 4.5.0 下载链接。
+
+[4.5.1 构建和发布记录](https://github.com/kongxiangruihello/KongPass/actions/runs/52115156665) · 158 项 Swift 测试、浏览器测试、双架构编译、安装回退和安装包校验通过。
 
 ## 4.5.0 多人个人档案
 
