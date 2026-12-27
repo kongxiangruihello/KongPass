@@ -105,7 +105,7 @@ import VaultCore
             guard !blocksRemoval([b.id]) else { error = removalWarning; return false }
             let merged = try AccountKey.merge(keeping:a,removing:b)
             _ = try recovery.discard(b)
-            guard save(items.filter { $0.id != b.id }.map { $0.id == a.id ? merged : $0 }) else { return false }
+            guard organize(items.filter { $0.id != b.id }.map { $0.id == a.id ? merged : $0 },label:"合并账户") else { return false }
             clear()
             message("已合并，另一项保存在回收站")
             return true
@@ -176,7 +176,26 @@ import VaultCore
     @Published var restore: URL? { didSet { verifiedDigest = nil } }
     @Published var generation = UUID()
     @Published var biometric = false
-    private(set) var snapshot: Data?
+    private(set) var snapshot: Data? { didSet { lastOrganization = nil } }
+    private var lastOrganization:(label:String,before:Data)?
+    var organizationUndoTitle:String? { lastOrganization?.label }
+    func organize(_ proposed:[Item],label:String) -> Bool {
+        guard let before = snapshot, save(proposed) else { return false }
+        lastOrganization = (label,before)
+        return true
+    }
+    func undoOrganization(_ expected:UUID) -> Bool {
+        tick()
+        guard let box, catalog.revision == expected, let lastOrganization,
+              !busy, !syncing, !updating else { return false }
+        do {
+            let previous = try Health.verifiedItems(lastOrganization.before,box:box)
+            guard save(previous,restoring:true) else { return false }
+            clear()
+            message("已撤销" + lastOrganization.label)
+            return true
+        } catch { error = "撤销副本无法核对，请查看历史版本。"; return false }
+    }
     @Published private(set) var presenting = Projection.active()
     func togglePresentation() {
         lock()
@@ -594,7 +613,7 @@ import VaultCore
         do {
             let target = base.appendingPathComponent("BeforeImport-" + UUID().uuidString + ".kongpass")
             try Disk.checkedCopy(snapshot,to:target)
-            guard save(items + incoming) else { error = ""; return false }
+            guard organize(items + incoming,label:"导入账户") else { error = ""; return false }
             message("已导入 " + String(incoming.count) + " 个项目")
             return true
         } catch { return false }

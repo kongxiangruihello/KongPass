@@ -80,7 +80,8 @@ struct BatchView: View {
             case .star,.unstar: next = try BulkEdit.favorite(choice == .star).apply(current,ids:ids)
             case .copy: return
             }
-            guard s.save(next) else { s.error = ""; throw Failure.changed }
+            let saved = choice == .move || choice == .trash ? s.save(next) : s.organize(next,label:choice.rawValue)
+            guard saved else { s.error = ""; throw Failure.changed }
             if choice == .move || choice == .trash { s.clear() }
             s.message("\(choice.rawValue) · 已处理 \(picked.count) 项")
             dismiss()

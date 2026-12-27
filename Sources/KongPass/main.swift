@@ -173,7 +173,7 @@ struct Gate: View {
                 }.buttonStyle(.link)
             }
             if s.busy { ProgressView().controlSize(.small) }
-            Text("4.2.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("4.3.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:316).padding(26)
                 .paperPanel(20)
                 .shadow(color:.black.opacity(0.07),radius:18,y:8)
@@ -213,6 +213,7 @@ struct LibraryView: View {
     @State private var ledger = false
     @State private var nextAsset:Item?
     @State private var securityOpen = false
+    @State private var organizeOpen = false
     @State private var reviewOpen = false
     @State private var health = false
     @State private var pickingBackup = false
@@ -281,6 +282,8 @@ struct LibraryView: View {
                         FolderRow(s:s,name:name) { sourceCategory = name; moving = true }.tag("c:" + name)
                     }
                 }
+                Button("账户整理…",systemImage:"tray.full") { organizeOpen = true }
+                    .buttonStyle(.plain)
                 Button("账户检查…",systemImage:"checklist.checked") { reviewOpen = true }
                     .buttonStyle(.plain).keyboardShortcut("i",modifiers:[.command,.shift])
                 Button("智能密码安全中心…",systemImage:"chart.xyaxis.line") { securityOpen = true }
@@ -447,6 +450,7 @@ struct LibraryView: View {
             AssetDesk(s:s,initial:filter) { item in nextAsset = item; ledger = false }
         }
         .sheet(isPresented:$securityOpen) { SecurityDesk(s:s) }
+        .sheet(isPresented:$organizeOpen) { OrganizerDesk(s:s) }
         .sheet(isPresented:$reviewOpen) { ReviewDesk(s:s) }
         .sheet(isPresented:$health) { HealthView(s:s) }
         .sheet(isPresented:$recovering) {
