@@ -194,7 +194,7 @@ import VaultCore
             clear()
             message("已撤销" + lastOrganization.label)
             return true
-        } catch { error = "撤销副本无法核对，请查看历史版本。"; return false }
+        } catch { self.error = "撤销副本无法核对，请查看历史版本。"; return false }
     }
     @Published private(set) var presenting = Projection.active()
     func togglePresentation() {
