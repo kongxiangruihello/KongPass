@@ -122,8 +122,8 @@ struct ItemBrowser: View {
         .onDrag { s.beginDrag(item.id,selection:marked) } preview: { Label("移动项目",systemImage:"folder").padding(8) }
     }
     var body:some View {
-        GeometryReader { size in
-            let count = cards ? CardLayout.columns(width:Double(size.width)) : 1
+        GeometryReader { geometry in
+            let count = cards ? CardLayout.columns(width:Double(geometry.size.width)) : 1
             if rows.isEmpty {
                 ContentUnavailableView("没有匹配的项目",systemImage:"magnifyingglass",description:Text(timeline == nil ? "试试其他分类，或按 ⌘F 调整搜索词。" : "仅显示有日期的最新 50 项。"))
             } else {
