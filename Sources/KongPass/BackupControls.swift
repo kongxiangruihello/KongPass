@@ -24,7 +24,7 @@ struct BackupControls: View {
     var body: some View {
         VStack(alignment:.leading,spacing:15) {
             DeskTitle(title:"自动加密备份",symbol:"externaldrive.badge.timemachine")
-            Text("仅在孔钥运行且本库解锁时执行。错过的备份在下次解锁时补做一次。").foregroundStyle(.secondary)
+            Text("仅在 KongPass 运行且本库解锁时执行。错过的备份在下次解锁时补做一次。").foregroundStyle(.secondary)
             HStack {
                 Button("选择目录…",action:choose)
                 Text(verbatim:s.backupPlan?.folder.path ?? "尚未选择").lineLimit(2).truncationMode(.middle)

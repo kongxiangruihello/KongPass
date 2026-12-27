@@ -19,7 +19,7 @@ async function setupHints(tab) {
     if(note && note.origin===hintSite(tab.url)?.origin && note.until>Date.now() && await enabled(hintSite(note.origin))) {
       el('reminder').hidden=false;
       el('source').textContent=note.origin;
-      el('question').textContent=note.update?'改密成功了吗？确认后在孔钥中更新。':'登录或注册成功了吗？确认后在孔钥中手动保存。';
+      el('question').textContent=note.update?'改密成功了吗？确认后在 KongPass 中更新。':'登录或注册成功了吗？确认后在 KongPass 中手动保存。';
       el('saveNew').hidden=note.update;
       for(const [id,action] of [['saveNew','register'],['renew','update'],['skip',null]]) {
         el(id).onclick=async()=>{
@@ -30,7 +30,7 @@ async function setupHints(tab) {
           }
           if(action) {
             const reply=await chrome.runtime.sendNativeMessage('com.kongoffice.kongpass',{action,target:note.origin}).catch(()=>null);
-            if(reply?.status!=='opened'){status.textContent='无法打开孔钥，请检查本机连接。';return;}
+            if(reply?.status!=='opened'){status.textContent='无法打开 KongPass，请检查本机连接。';return;}
           }
           if((await chrome.storage.session.get(key))[key]?.until!==note.until) return;
           await chrome.storage.session.remove(key);
@@ -76,7 +76,7 @@ async function setupHints(tab) {
       } catch {status.textContent='设置未完成，请刷新网页并检查扩展的网站权限。';}
       finally {on=await enabled(site);draw();button.disabled=false;}
     };
-  } catch {status.textContent='无法读取站点设置，请重新加载孔钥扩展。';}
+  } catch {status.textContent='无法读取站点设置，请重新加载 KongPass 扩展。';}
 }
 
 function manageSites(){

@@ -124,11 +124,11 @@ struct Tray: View {
             HStack {
                 KeyTile(side:37)
                 VStack(alignment:.leading) {
-                    Text("孔钥").font(.system(.title2,design:.serif).bold())
+                    Text("KongPass").font(.system(.title2,design:.serif).bold())
                     Text(s.box == nil ? "已锁定" : s.slot.name).lineLimit(1).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(s.box == nil ? "打开并解锁" : "打开保险箱") { show("vault") }
+                Button(s.box == nil ? "打开并解锁" : "打开保险箱") { s.requestUnlock(); show("vault") }
             }.padding(12).paperPanel(12)
             Button {
                 show("quick")
@@ -167,7 +167,7 @@ struct Tray: View {
             HStack {
                 SettingsLink { Label("设置…",systemImage:"gearshape") }
                 Spacer()
-                Button("退出孔钥") { s.lock(); NSApp.terminate(nil) }
+                Button("退出 KongPass") { s.lock(); NSApp.terminate(nil) }
             }.buttonStyle(.plain).foregroundStyle(.secondary)
         }.padding(15).frame(width:340).background(Ink.page).onAppear { s.tick() }
         .onDisappear { search = "" }
@@ -272,7 +272,7 @@ struct Quick: View {
                 Spacer()
                 Image(systemName:"lock.shield").font(.largeTitle).foregroundStyle(.teal)
                 Text(s.presenting ? "投影隐私模式" : "保险箱已锁定").font(Ink.heading)
-                Button("前往解锁") { dismiss(id:"quick"); open(id:"vault") }.keyboardShortcut(.defaultAction)
+                Button("前往解锁") { dismiss(id:"quick"); s.requestUnlock(); open(id:"vault") }.keyboardShortcut(.defaultAction)
                 Spacer()
             } else {
                 HStack {

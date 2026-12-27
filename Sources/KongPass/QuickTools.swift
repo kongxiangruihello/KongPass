@@ -79,7 +79,7 @@ struct LargeSecret:View {
                     }
                 }.frame(height:min(300,CGFloat((chars.count+7)/8)*80))
             }
-            Text("每四位一组 · 15 秒后或离开孔钥时隐藏").font(.caption).foregroundStyle(.secondary)
+            Text("每四位一组 · 15 秒后或离开 KongPass 时隐藏").font(.caption).foregroundStyle(.secondary)
         }.padding(20).frame(width:490)
         .task { try? await Task.sleep(for:.seconds(15)); if !Task.isCancelled { hide() } }
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didResignActiveNotification)) { _ in hide() }

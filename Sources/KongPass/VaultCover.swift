@@ -128,8 +128,8 @@ struct VaultCover: View {
     var body: some View {
         HStack(spacing:10) {
             VStack(alignment:.leading,spacing:11) {
-                Text("KONGPASS").tracking(3).font(.system(size:10,weight:.bold)).foregroundStyle(Ink.gold)
-                Text(verbatim:expanded ? "孔钥" : name)
+                if !expanded { Text("KONGPASS").tracking(3).font(.system(size:10,weight:.bold)).foregroundStyle(Ink.gold) }
+                Text(verbatim:expanded ? "KongPass" : name)
                     .font(.system(size:expanded ? 38 : 26,weight:.semibold,design:.serif))
                     .lineLimit(2).minimumScaleFactor(0.68)
                 Rectangle().fill(Ink.gold).frame(width:32,height:1)

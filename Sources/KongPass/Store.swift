@@ -175,6 +175,11 @@ import VaultCore
     private var verifiedDigest: Data?
     @Published var restore: URL? { didSet { verifiedDigest = nil } }
     @Published var generation = UUID()
+    @Published var unlockRequest: UUID?
+    func requestUnlock() {
+        guard box == nil, restore == nil, !busy, !presenting, !syncing, !updating else { return }
+        unlockRequest = UUID()
+    }
     @Published var biometric = false
     private(set) var snapshot: Data? { didSet { lastOrganization = nil } }
     private var lastOrganization:(label:String,before:Data)?
@@ -232,6 +237,7 @@ import VaultCore
         guard !busy, !syncing, !updating else { return }
         lock()
         slot = target
+        requestUnlock()
         gateNotice = ""
     }
     func changePassword(_ current: String, _ next: String) async -> Bool {
@@ -332,6 +338,7 @@ import VaultCore
         touchStatus = ""
         busy = false
         restore = nil
+        unlockRequest = nil
         generation = UUID()
         error = ""
         notice = ""
@@ -374,11 +381,12 @@ import VaultCore
         DispatchQueue.main.asyncAfter(deadline: .now()+3) { if self.notice == s { self.notice = "" } }
     }
     func authenticate(_ pass: String, touch: Bool = false, creating: Bool = false, verifyOnly: Bool = false) {
-        guard !presenting else { return }
+        guard !presenting, !touch || (restore == nil && !creating && !verifyOnly) else { return }
         guard !updating, !busy, !syncing, box == nil, !creating || pass.count >= 12 else { return }
         busy = true
         let token = UUID()
         operation = token
+        unlockRequest = nil
         let source = restore
         gateNotice = ""
         let local = file
@@ -479,7 +487,11 @@ import VaultCore
             } catch {
                 guard token == operation else { return }
                 busy = false
-                self.error = touch ? "Touch ID 未启用或认证失败，请用主密码。" : "无法打开或保存保险箱，请检查主密码、文件和写入权限。"
+                if touch {
+                    gateNotice = "Touch ID 未完成解锁。可重试或输入主密码。"
+                } else {
+                    self.error = "无法打开或保存保险箱，请检查主密码、文件和写入权限。"
+                }
             }
         }
     }

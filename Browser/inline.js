@@ -48,7 +48,7 @@
     const style=document.createElement('style');
     style.textContent='button{all:initial;position:absolute;box-sizing:border-box;cursor:pointer;background:#165adc;color:white;font:600 13px/1.4 -apple-system,sans-serif;border-radius:8px;box-shadow:0 3px 12px #00205135}button:hover{background:#0d439d}button:disabled{cursor:wait}.key{display:grid;place-items:center;width:26px;height:26px}.tip{padding:9px 12px;width:max-content;max-width:218px;border:1px solid #ccdaef;background:white;color:#123b78}.tip:hover{background:#edf4ff}';
     const key=document.createElement('button');
-    key.className='key';key.title='孔钥 · '+labels[kind];key.tabIndex=-1;
+    key.className='key';key.title='KongPass · '+labels[kind];key.tabIndex=-1;
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
     svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('width','19');svg.setAttribute('height','19');
     const path=document.createElementNS(svg.namespaceURI,'path');
@@ -56,7 +56,7 @@
     path.setAttribute('d','M12 12A6 6 0 1 1 14 14L11 17L9 15L7 17L9 19L6 22H2V18Z M16 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0');
     svg.append(path);key.append(svg);
     tip=document.createElement('button');tip.className='tip';tip.tabIndex=-1;
-    tip.textContent='孔钥 · '+labels[kind];
+    tip.textContent='KongPass · '+labels[kind];
     const label=tip;
     for(const b of [key,tip]) {
       b.onmousedown=e=>e.preventDefault();
@@ -64,12 +64,12 @@
         if(!e.isTrusted || e.button!==0 || input!==field || token!==serial ||
            input!==document.activeElement || fillPage(location.origin,null,null,'hint')!==mode) return;
         e.stopPropagation();
-        key.disabled=label.disabled=true;label.textContent='请在孔钥中验证并选择账户';
+        key.disabled=label.disabled=true;label.textContent='请在 KongPass 中验证并选择账户';
         try {
           const response=await send('choose',{mode:({otp:'otpFill',register:'prepare',update:'change'})[kind]||kind});
           if(['ok'].includes(response?.result) && input.form) filled=input.form;
-          label.textContent=response?.text||'请重新打开孔钥扩展';
-        } catch {label.textContent='请重新加载孔钥扩展';}
+          label.textContent=response?.text||'请重新打开 KongPass 扩展';
+        } catch {label.textContent='请重新加载 KongPass 扩展';}
         if(token===serial) timeout=setTimeout(clear,3600);
       };
     }
@@ -106,7 +106,7 @@
     const style=document.createElement('style');
     style.textContent='section{pointer-events:auto;background:#123972;color:white;font:14px/1.5 -apple-system,sans-serif;padding:16px;border-radius:14px;box-shadow:0 6px 30px #001b4040;width:288px}strong{display:block;margin-bottom:6px;overflow-wrap:anywhere}button{cursor:pointer;border:0;background:white;color:#17468f;font:600 13px -apple-system,sans-serif;padding:8px 10px;border-radius:8px;margin:10px 6px 0 0}button:last-child{background:#ffffff1f;color:white}button:disabled{opacity:.55}';
     const card=document.createElement('section'), title=document.createElement('strong'), text=document.createElement('div');
-    title.textContent='孔钥 · '+location.host;
+    title.textContent='KongPass · '+location.host;
     text.textContent=result==='renew'?'网站已接受新密码？请在 Mac 上核对原账户。':'登录或注册成功？请在 Mac 上确认保存。';
     card.append(title,text);
     const buttons=[];
@@ -121,7 +121,7 @@
         const answer=await send('reminderAction',{mode,until}).catch(()=>null);
         if(notification!==panel) return;
         if(['opened','dismissed'].includes(answer?.result)) return closeNotice();
-        text.textContent=answer?.text||'请重新打开孔钥扩展。';
+        text.textContent=answer?.text||'请重新打开 KongPass 扩展。';
         buttons.forEach(b=>b.disabled=false);
       };
       card.append(button);

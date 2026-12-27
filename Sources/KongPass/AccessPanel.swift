@@ -136,7 +136,7 @@ struct AccessPanel:View {
             else {
                 Image(systemName:"lock.shield").font(.largeTitle).foregroundStyle(Ink.jade)
                 Text(s.presenting ? "投影隐私模式" : "保险箱已锁定").font(Ink.heading)
-                Button("前往解锁") { close(); open(id:"vault") }.keyboardShortcut(.defaultAction)
+                Button("前往解锁") { close(); s.requestUnlock(); open(id:"vault") }.keyboardShortcut(.defaultAction)
             }
         }.padding(18).frame(width:740,height:520).background(Ink.page).tint(Ink.jade)
         .onAppear { reset(); focus = true }

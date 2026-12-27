@@ -3,7 +3,7 @@ import Foundation
 extension Audit {
     public func report() -> String {
         let value = score.map { "\($0) / 100" } ?? "暂无登录账户"
-        var lines = ["孔钥 · 保险箱安全报告", "生成时间  " + Date().formatted(),
+        var lines = ["KongPass · 保险箱安全报告", "生成时间  " + Date().formatted(),
                      "", "密码检查得分  " + value,
                      "通过密码检查  \(passed) / \(total) 个登录账户",
                      "计算方式为未命中弱密码和库内重复密码的账户占比，向下取整。",

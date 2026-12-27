@@ -142,7 +142,7 @@ struct EmergencyView:View {
     var body:some View {
         VStack(alignment:.leading,spacing:14) {
             DeskTitle(title:"主密码恢复与演练",symbol:"key.fill")
-            Text("孔钥无法显示原主密码。恢复会建立独立的新库，保留原库。没有可用指纹或可解密备份时，无法恢复已锁定的数据。")
+            Text("KongPass 无法显示原主密码。恢复会建立独立的新库，保留原库。没有可用指纹或可解密备份时，无法恢复已锁定的数据。")
             Picker("恢复方式",selection:$mode) {
                 ForEach(modes,id:\.self) { m in Text(m.rawValue).tag(m) }
             }.pickerStyle(.segmented).labelsHidden().disabled(working)

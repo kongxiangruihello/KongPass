@@ -83,7 +83,7 @@ struct OrganizerDesk:View {
                 ForEach(OrganizeScope.allCases,id:\.self) { key in Text(key.rawValue).tag(key) }
             }.pickerStyle(.segmented).labelsHidden()
             if scope == .idle || scope == .unknown {
-                Text(s.review.track ? "仅按孔钥本机访问记录判断，满 \(s.review.idleDays) 天列为久未使用。无记录单列。" : "本机访问记录未开启，使用情况未知。可在「账户检查」设置中开启。")
+                Text(s.review.track ? "仅按 KongPass 本机访问记录判断，满 \(s.review.idleDays) 天列为久未使用。无记录单列。" : "本机访问记录未开启，使用情况未知。可在「账户检查」设置中开启。")
                     .font(.caption).foregroundStyle(.secondary)
             } else if scope == .duplicates {
                 Text("网站来源与用户名相同。点行打开详情，核对登录路径、密码和验证码后再合并。").font(.caption).foregroundStyle(.secondary)

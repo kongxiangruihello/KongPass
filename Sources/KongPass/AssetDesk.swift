@@ -54,7 +54,7 @@ struct BillingEditor:View {
             }.pickerStyle(.segmented)
             Toggle("服务商自动扣费",isOn:billing.automatic)
             Toggle("订阅有效，计入台账及提醒",isOn:billing.active)
-            Text("仅记录服务商的扣费方式。孔钥不会付款、续订或取消服务。").font(.caption).foregroundStyle(.secondary)
+            Text("仅记录服务商的扣费方式。KongPass 不会付款、续订或取消服务。").font(.caption).foregroundStyle(.secondary)
         }
     }
 }

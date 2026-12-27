@@ -82,7 +82,7 @@ struct AuditDashboard: View {
                 row("密码日期未知","unknown",audit.unknown.count,"calendar.badge.questionmark",.indigo)
                 row("已忽略提醒的账户","ignored",audit.ignored.count,"bell.slash",.secondary)
             }.padding(.vertical,4).paperPanel()
-            Text("点击分类查看账户，在详情中处理或恢复提醒。验证码统计仅反映孔钥记录。网址默认只检查格式。")
+            Text("点击分类查看账户，在详情中处理或恢复提醒。验证码统计仅反映 KongPass 记录。网址默认只检查格式。")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

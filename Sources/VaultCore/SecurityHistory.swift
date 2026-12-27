@@ -57,7 +57,7 @@ public struct SecurityTask:Identifiable {
         switch priority {
         case 0: return "先在网站更换这个弱密码，再逐一更换其他账户中复用的密码。"
         case 1: return "为复用同一密码的账户分别生成独立密码。"
-        case 2: return "先在网站设置独立长密码，确认可登录后更新孔钥。"
+        case 2: return "先在网站设置独立长密码，确认可登录后更新 KongPass。"
         case 3: return "保留可用的登录方式，在网站核对验证码配置后再编辑。"
         case 4: return "核对官网的 HTTPS 登录地址和关联网站，再启用填充。"
         default: return "核对上次改密日期。记录已满一年不代表密码已经泄露。"

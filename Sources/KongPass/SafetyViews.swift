@@ -30,7 +30,7 @@ struct Issues: View {
         case .site: return "网址不符合 HTTPS 填充规则"
         case .age: return "上次记录已满 365 天，建议复核"
         case .invalidOTP: return "无法解析验证码配置"
-        case .missingOTP: return "孔钥未记录验证码，网站可能已启用其他验证方式"
+        case .missingOTP: return "KongPass 未记录验证码，网站可能已启用其他验证方式"
         }
     }
     private func toggle(_ finding: Finding) {
@@ -53,7 +53,7 @@ struct Issues: View {
                     if let date = item.lastPasswordRecord, date <= Date() {
                         Text("密码记录日期 · " + date.formatted(date:.abbreviated,time:.omitted))
                     } else { Text("密码记录日期未知") }
-                    if s.audit.configured.contains(item.id) { Text("孔钥已记录动态验证码配置") }
+                    if s.audit.configured.contains(item.id) { Text("KongPass 已记录动态验证码配置") }
                     ForEach(findings,id:\.rawValue) { finding in
                         let muted = item.info.mutedChecks?.contains(finding.rawValue) == true
                         HStack {

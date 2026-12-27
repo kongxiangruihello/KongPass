@@ -16,15 +16,17 @@ struct KongPass: App {
                           !NSApp.windows.contains(where:{ $0.attachedSheet != nil }) else {
                         let alert = NSAlert()
                         alert.messageText = "浏览器请求未受理"
-                        alert.informativeText = "请先完成当前操作并选择已有保险箱，然后重新点击孔钥扩展。"
+                        alert.informativeText = "请先完成当前操作并选择已有保险箱，然后重新点击 KongPass 扩展。"
                         alert.runModal()
                         return
                     }
                     store.browserTask = action
+                    store.requestUnlock()
                     NSApp.activate(ignoringOtherApps:true)
                 }
                 .task { WebAction.removeExpired(); updates.automaticCheck(store) }
                 .frame(minWidth: 900, minHeight: 580)
+                .onAppear { store.requestUnlock() }
                 .onDisappear { store.lock() }
         }
         .defaultSize(width: 1160, height: 740)
@@ -99,6 +101,17 @@ struct Gate: View {
     @State private var confirm = false
     @State private var rescue = false
     @State private var canTouch = false
+    @Environment(\.controlActiveState) private var windowState
+    @FocusState private var passwordFocused: Bool
+    private var touchFirst: Bool { canTouch && !creating && s.restore == nil }
+    private func beginUnlock() {
+        guard windowState == .key, s.unlockRequest != nil else { return }
+        s.unlockRequest = nil
+        guard touchFirst, !rescue, !confirm, pass.isEmpty, s.error.isEmpty,
+              !s.busy, !s.updating, !s.syncing, !s.presenting, s.box == nil,
+              !PendingSave.pending(s.slot.folder), Finger.problem == nil else { return }
+        s.authenticate("", touch: true)
+    }
     var creating: Bool { !s.exists && s.restore == nil }
     func submit() {
         s.authenticate(pass, creating: creating)
@@ -119,14 +132,24 @@ struct Gate: View {
                 Button("取消浏览器请求") { s.browserTask = nil }.buttonStyle(.link)
             }
             Text(s.restore?.lastPathComponent ?? (creating ? "创建本地保险箱" : "解锁保险箱")).font(Ink.heading).foregroundStyle(Ink.type).lineLimit(2)
+            if touchFirst {
+                Button("使用 Touch ID 解锁", systemImage:"touchid") {
+                    pass = ""
+                    s.authenticate("", touch:true)
+                }.buttonStyle(.borderedProminent).tint(Ink.jade)
+                    .keyboardShortcut(pass.isEmpty ? KeyboardShortcut.defaultAction : nil)
+                Text("或使用主密码").font(.caption).foregroundStyle(.secondary)
+            }
             SecureField(s.restore == nil ? "主密码" : "备份对应的主密码", text: $pass)
+                .focused($passwordFocused)
             if creating {
                 SecureField("确认主密码", text: $again)
                 Text("至少 12 个字符。创建后请制作应急备份。").font(.callout)
             }
             Button(s.restore != nil ? "验证并恢复" : creating ? "创建保险箱" : "解锁") {
                 if s.restore != nil && s.exists { confirm = true } else { submit() }
-            }.buttonStyle(.borderedProminent).tint(Ink.jade).keyboardShortcut(.defaultAction)
+            }.buttonStyle(.borderedProminent).tint(touchFirst ? Color.secondary : Ink.jade)
+                .keyboardShortcut(touchFirst && pass.isEmpty ? nil : KeyboardShortcut.defaultAction)
                 .disabled(pass.isEmpty || (creating && (pass.count < 12 || !pass.utf8.elementsEqual(again.utf8))))
             if s.restore != nil {
                 Button("仅验证备份，不写入") {
@@ -148,9 +171,6 @@ struct Gate: View {
                 Button("忘记主密码？恢复与演练…") {
                     pass = ""; again = ""; s.browserTask = nil; rescue = true
                 }.buttonStyle(.link).sheet(isPresented:$rescue) { EmergencyView(s:s) }
-            }
-            if s.restore == nil && canTouch {
-                Button("使用 Touch ID", systemImage: "touchid") { s.authenticate("", touch: true) }
             }
             Button(s.restore == nil ? "从加密备份恢复…" : "取消恢复") {
                 pass = ""; again = ""; s.gateNotice = ""
@@ -181,12 +201,19 @@ struct Gate: View {
         }
         }
         .onAppear {
+            canTouch = false
             if let handle = try? FileHandle(forReadingFrom: s.file) {
                 defer { try? handle.close() }
                 if let header = try? handle.read(upToCount: 52), let salt = try? Box.getSalt(header) {
                     canTouch = Finger.enabled(salt,in:s.slot.folder)
                 }
             }
+            beginUnlock()
+        }
+        .onChange(of: windowState) { beginUnlock() }
+        .onChange(of: s.unlockRequest) { beginUnlock() }
+        .onChange(of: s.busy) {
+            if !s.busy && s.box == nil && touchFirst { passwordFocused = true }
         }
         .controlSize(.large).disabled(s.busy)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -308,7 +335,7 @@ struct LibraryView: View {
             .safeAreaInset(edge:.top,spacing:0) {
                 HStack(spacing:9) {
                     KeyTile(side:31)
-                    Text("孔钥").font(Ink.heading).foregroundStyle(Ink.type)
+                    Text("KongPass").font(Ink.heading).foregroundStyle(Ink.type)
                     Spacer()
                     Button("首页",systemImage:"house") { marked.removeAll(); selected = nil; filter = "*"; query = "" }
                         .buttonStyle(.plain).labelStyle(.iconOnly).help("保险箱概览 ⌘0")

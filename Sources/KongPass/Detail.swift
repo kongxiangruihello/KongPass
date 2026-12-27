@@ -261,7 +261,7 @@ struct Editor: View {
                 if kind.hasDeadline { DeadlineEditor(item:$item) }
                 if kind == .login {
                     Section("密码复核提醒") {
-                        Toggle("到期时在孔钥内提醒",isOn:Binding(get:{ item.info.reviewOn != nil },set:{ enabled in
+                        Toggle("到期时在 KongPass 内提醒",isOn:Binding(get:{ item.info.reviewOn != nil },set:{ enabled in
                             item.info.reviewOn = enabled ? Calendar.current.date(byAdding:.day,value:30,to:Calendar.current.startOfDay(for:Date())) : nil
                         }))
                         if item.info.reviewOn != nil {

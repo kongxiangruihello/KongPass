@@ -108,7 +108,7 @@ struct DeadlineEditor: View {
                     ForEach([0,7,30,60,90],id:\.self) { n in Text(n == 0 ? "当天" : "提前 \(n) 天").tag(n) }
                 }
             }
-            Text(item.isSubscription ? "仅在订阅启用且保险箱解锁后提醒。续费后请在详情中确认下一期。" : "原有有效期文字保留作参考。孔钥只按这里选定的日期在解锁后提醒。").font(.caption)
+            Text(item.isSubscription ? "仅在订阅启用且保险箱解锁后提醒。续费后请在详情中确认下一期。" : "原有有效期文字保留作参考。KongPass 只按这里选定的日期在解锁后提醒。").font(.caption)
         }
     }
 }

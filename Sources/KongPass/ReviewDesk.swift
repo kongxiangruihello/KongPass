@@ -115,7 +115,7 @@ struct ReviewDesk:View {
                 ProgressView(value:Double(result.resolved),total:Double(total))
                 Text("本轮已通过 \(result.resolved) / \(total) 项 · 已移出或缺失 \(result.absent) 项").monospacedDigit()
             }
-            Text("重要账户优先。打开详情后请先在网站修改密码，再更新孔钥。当前列表含新增风险及已忽略提醒。本轮只统计开始时的账户，缺失项不计通过。")
+            Text("重要账户优先。打开详情后请先在网站修改密码，再更新 KongPass。当前列表含新增风险及已忽略提醒。本轮只统计开始时的账户，缺失项不计通过。")
                 .font(.callout).foregroundStyle(.secondary)
         }.padding(16).paperPanel()
         .alert("用当前待处理账户替换本轮清单？",isPresented:$replacing) {

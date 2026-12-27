@@ -1,8 +1,8 @@
 importScripts('form.js');
 importScripts('site.js');
 const messages = {
-  expired:'验证码即将失效，请稍后重新点击', privacy:'投影隐私模式已开启，请先在孔钥退出', coded:'已填写动态验证码，请核对后自行提交',
-  named:'已填写用户名，请自行继续。密码页请再次点击孔钥', opened:'请在孔钥中确认操作', page:'请在当前 HTTPS 登录页重新点击', form:'请显示一个完整的同站登录表单，不支持内嵌框架或注册页',
+  expired:'验证码即将失效，请稍后重新点击', privacy:'投影隐私模式已开启，请先在 KongPass 退出', coded:'已填写动态验证码，请核对后自行提交',
+  named:'已填写用户名，请自行继续。密码页请再次点击 KongPass', opened:'请在 KongPass 中确认操作', page:'请在当前 HTTPS 登录页重新点击', form:'请显示一个完整的同站登录表单，不支持内嵌框架或注册页',
   occupied:'目标输入框已有内容，请自行核对', mismatch:'用户名不匹配，请先清空网页用户名', locked:'未解锁或已取消', empty:'没有匹配该站点的登录账户',
   host:'请在 KongPass 设置中配置浏览器连接，或重新加载扩展', ok:'已填写，请核对后自行登录'
 };

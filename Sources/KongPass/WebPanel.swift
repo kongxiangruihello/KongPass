@@ -98,7 +98,7 @@ struct WebPanel: View {
                 }.labelsHidden().pickerStyle(.segmented)
             }
             if registering {
-                Text(preparing ? "下一步生成新账户草稿。填好用户名后复制新密码，网站接受后再保存。" : "确认登录或注册成功后，核对网站并在孔钥内录入账户。网页输入的密码不会自动保存。")
+                Text(preparing ? "下一步生成新账户草稿。填好用户名后复制新密码，网站接受后再保存。" : "确认登录或注册成功后，核对网站并在 KongPass 内录入账户。网页输入的密码不会自动保存。")
                 if !rows.isEmpty {
                     Text("此站点已有匹配记录，选中原账户可直接切换到更新。").foregroundStyle(.orange)
                     ScrollView {
@@ -130,7 +130,7 @@ struct WebPanel: View {
                     }
                     Text("在本机复制，回到网页粘贴。到期或达到剪贴板时限后清除。")
                 } else {
-                    Text(preparing ? "下一步生成新密码草稿。复制到网站，确认修改成功后再保存。取消不会覆盖原账户。" : "请确认网站已接受新密码。下一步在孔钥中编辑，保存后才会生效。")
+                    Text(preparing ? "下一步生成新密码草稿。复制到网站，确认修改成功后再保存。取消不会覆盖原账户。" : "请确认网站已接受新密码。下一步在 KongPass 中编辑，保存后才会生效。")
                 }
             }
             HStack {
@@ -147,7 +147,7 @@ struct WebPanel: View {
             Button("继续编辑") { proceed() }
             Button("取消",role:.cancel) {}
         } message: {
-            Text(verbatim:request.site.origin + "\n" + (selected.map { $0.name + " · " + $0.login } ?? "请核对网站，孔钥不会读取网页中输入的密码。"))
+            Text(verbatim:request.site.origin + "\n" + (selected.map { $0.name + " · " + $0.login } ?? "请核对网站，KongPass 不会读取网页中输入的密码。"))
         }
     }
 }

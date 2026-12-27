@@ -26,7 +26,7 @@ struct Preferences: View {
         HStack(spacing:0) {
             VStack(alignment:.leading,spacing:6) {
                 KeyTile(side:38)
-                Text("孔钥设置").font(Ink.heading).foregroundStyle(Ink.type).padding(.bottom,18)
+                Text("设置").font(Ink.heading).foregroundStyle(Ink.type).padding(.bottom,18)
                 section(0,"安全与隐私","lock.shield")
                 section(1,"浏览器与快捷键","keyboard")
                 section(2,"软件更新","arrow.triangle.2.circlepath")
@@ -61,7 +61,7 @@ struct Preferences: View {
                     if !s.touchStatus.isEmpty { Text(s.touchStatus) }
                 }
             } header: { Label("指纹解锁",systemImage:"touchid") }
-            footer: { Text("本机所有已登记指纹均可解锁。指纹变化后请使用主密码重新配置。") }
+            footer: { Text("启用后，打开此保险箱时优先使用 Touch ID。本机所有已登记指纹均可解锁。指纹变化后请使用主密码重新配置。") }
             Section {
                 Picker("闲置后锁定",selection:$minutes) {
                     ForEach(Privacy.minutes,id:\.self) { n in Text("\(n) 分钟").tag(n) }
