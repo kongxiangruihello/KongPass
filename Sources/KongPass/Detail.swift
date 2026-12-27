@@ -244,6 +244,7 @@ struct Editor: View {
                     }
                     if kind == .login && Site(item.site,saved:true) != nil { IconPicker(item:$item) }
                     if item.isPerson {
+                        Text("每位成员单独保存。同名时，可在下方“整理”中设置不同分类来区分。").font(.caption).foregroundStyle(.secondary)
                         TextField("备注（可选，详情中默认隐藏）",text:$item.note,axis:.vertical).lineLimit(3...12).autocorrectionDisabled()
                     } else if kind == .memo {
                         TextField(item.assetFamily == .device ? "设备备注（可选）" : "笔记正文",text:$item.note,axis:.vertical).lineLimit(6...16).autocorrectionDisabled()

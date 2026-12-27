@@ -21,6 +21,28 @@ final class PersonTests: XCTestCase {
         XCTAssertFalse(try JSONDecoder().decode(Item.self, from: legacy).isPerson)
     }
 
+    func testIndependentPeopleWithSameName() throws {
+        var a = Item.person()
+        var b = Item.person()
+        a.name = "模拟人员"
+        b.name = a.name
+        a.category = "家庭"
+        b.category = "同事"
+        a.info.fields[0].value = "test-a"
+        b.info.fields[0].value = "test-b"
+        XCTAssertNotEqual(a.id, b.id)
+        XCTAssertNotEqual(a.info.fields[0].id, b.info.fields[0].id)
+        let box = try Box.derive("multiple-test-only")
+        var saved = try box.open(box.seal([a, b]))
+        let catalog = Catalog(saved)
+        XCTAssertEqual(catalog.results(a.name, filter: "people").count, 2)
+        XCTAssertEqual(catalog.results("同事", filter: "people"), [b])
+        saved[0].info.fields[0].value = "changed"
+        XCTAssertEqual(saved[1], b)
+        saved.removeFirst()
+        XCTAssertEqual(try box.open(box.seal(saved)), [b])
+    }
+
     func testEncryptedGroups() throws {
         var person = Item.person()
         person.name = "测试乙"
