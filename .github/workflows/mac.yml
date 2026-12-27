@@ -50,7 +50,7 @@ jobs:
           path: dist/*
   publish:
     needs: [verify, browser]
-    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 4.5.0]')
+    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 4.5.1]')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -60,6 +60,6 @@ jobs:
           name: KongPass
       - run: |
           sha256sum -c SHA256SUMS
-          gh release create v4.5.0 KongPass-4.5.0.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 4.5.0 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。新增个人档案，可分别保存多人的联系方式、证件、工作与教育资料、备注及自定义分组。在侧栏选择个人档案后按 ⌘N 可继续新建，支持同名人员。沿用 4.2.0 浏览器扩展。建议升级前导出加密备份。独立签名未配置，仍采用 GitHub 摘要校验。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
+          gh release create v4.5.1 KongPass-4.5.1.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 4.5.1 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。已启用 Touch ID 的保险箱打开时优先请求指纹验证，取消后可使用主密码。应用与浏览器扩展统一使用 KongPass 名称。已安装扩展的用户请在设置中重新配置并在浏览器中重新加载 4.2.1。真实指纹交互尚待实机验证。建议升级前导出加密备份。独立签名未配置，仍采用 GitHub 摘要校验。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
         env:
           GH_TOKEN: ${{ github.token }}
