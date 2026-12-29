@@ -22,12 +22,13 @@ function endGrant(id) {
   clearTimeout(entry.timer);
   entry.port.disconnect();
 }
-async function nativeFill(tabId,origin,action) {
+async function nativeFill(tabId,origin,action,showList=false) {
   const message=action==='fill'?{origin}:{target:origin,action};
+  if(showList) message.picker='list';
   if(!chrome.runtime.connectNative) return chrome.runtime.sendNativeMessage('com.kongoffice.kongpass',message);
   const prev=grants.get(tabId);
   let port;
-  if(prev && prev.origin===origin && prev.next===action && Date.now()<prev.until) {
+  if(!showList && prev && prev.origin===origin && prev.next===action && Date.now()<prev.until) {
     port=prev.port;
     grants.delete(tabId);clearTimeout(prev.timer);
   } else {
@@ -66,7 +67,7 @@ chrome.tabs?.onUpdated?.addListener((id,change)=>{
 chrome.permissions?.onRemoved?.addListener(()=>{for(const id of grants.keys()) endGrant(id);});
 
 const running = new Set();
-async function perform({action,tabId,href,doc}) {
+async function perform({action,tabId,href,doc,showList=false}) {
   if (running.has(tabId)) return 'locked';
   running.add(tabId);
   let delivered=false;
@@ -90,7 +91,7 @@ async function perform({action,tabId,href,doc}) {
     if (pre?.result !== 'ready') return pre?.result || 'page';
     if (pre.documentId!==doc || !(await current())) return 'page';
     await chrome.action.setBadgeText({tabId,text:'…'});
-    const reply = await nativeFill(tabId,origin,action);
+    const reply = await nativeFill(tabId,origin,action,showList);
     if (reply?.status !== 'ok') return reply?.status || 'host';
     const now = await chrome.tabs.get(tabId);
     if (!now.active || now.url !== tab.url || now.pendingUrl || reply.origin !== origin) return 'page';
@@ -151,7 +152,8 @@ async function inlineRequest(msg,sender) {
     return result;
   }
   if(msg.kind!=='choose'|| !['fill','username','password','otpFill','prepare','change'].includes(msg.mode)) return 'page';
-  const result=await perform({action:msg.mode,tabId,href:sender.url,doc});
+  const result=await perform({action:msg.mode,tabId,href:sender.url,doc,
+    showList:msg.showList===true && ['fill','username','password'].includes(msg.mode)});
   await show(tabId,result).catch(()=>{});
   return result;
 }

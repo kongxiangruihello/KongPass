@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as work,sync_playwright() as p:
     ctx=p.chromium.launch_persistent_context(work+'/profile',channel='chromium',headless=True,
         args=['--disable-extensions-except='+str(d),'--load-extension='+str(d)])
     w=ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event('serviceworker',timeout=15000)
-    w.evaluate("""()=>{self.calls=[];chrome.runtime.sendNativeMessage=async(h,m)=>{calls.push(m);if(m.action)return {status:'opened'};return {origin:m.origin,status:'ok',login:'sample',password:'demo'}}}""")
+    w.evaluate("""()=>{self.calls=[];chrome.runtime.sendNativeMessage=async(h,m)=>{calls.push(m);if(m.action)return {status:'opened'};return {origin:m.origin,status:'ok',login:m.picker==='list'?'alternate':'sample',password:'demo'}}}""")
     w.evaluate("""()=>{chrome.runtime.connectNative=host=>{
       let onmessage,closed;
       return {onMessage:{addListener(fn){onmessage=fn},removeListener(){}},
@@ -90,6 +90,34 @@ with tempfile.TemporaryDirectory() as work,sync_playwright() as p:
     expect(page.locator('input').last).to_have_value('demo')
     assert len(w.evaluate('calls'))==4
     print('Passive SSO hint, dynamic action and explicit selection OK')
+    # Top capsule is inside the isolated, closed shadow root. Exercise real pointer events.
+    page.set_viewport_size({'width':1000,'height':700})
+    def card():
+        page.reload()
+        expect(host).to_be_visible()
+        page.locator('form').evaluate("el=>el.style.marginTop='180px'")
+        page.evaluate("window.dispatchEvent(new Event('resize'))")
+        page.evaluate("window.submits=0;document.addEventListener('submit',()=>window.submits++,true)")
+        page.wait_for_timeout(200)
+    card()
+    page.mouse.click(694,44)
+    expect(host).to_have_count(0)
+    assert len(w.evaluate('calls'))==4
+    expect(user).to_have_value('')
+    card()
+    page.mouse.click(500,94)
+    expect(user).to_have_value('alternate')
+    expect(page.locator('input').last).to_have_value('demo')
+    assert page.evaluate("window.submits")==0
+    assert w.evaluate('calls.at(-1)')=={'origin':'https://login.example.org','picker':'list'}
+    card()
+    page.mouse.click(645,44)
+    expect(user).to_have_value('sample')
+    assert w.evaluate('calls.at(-1)')=={'origin':'https://login.example.org'}
+    expect(page.locator('input').last).to_have_value('demo')
+    assert page.evaluate("window.submits")==0
+    assert len(w.evaluate('calls'))==6
+    print('Login capsule, close and alternate account selection OK')
     page.goto('https://other.example.org/login')
     user.click()
     expect(host).to_have_count(0)

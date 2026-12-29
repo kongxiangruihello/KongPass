@@ -178,8 +178,9 @@ extension SyncPolicyTests {
     func testInterruptedUnpairedPublicationDoesNotRequireInvisibleChoices() throws {
         try FileManager.default.removeItem(at:file(peer))
         func preview() throws -> FolderSession {
-            try FolderSession(folder:folder,device:id,expectedPeer:nil,connected:true,
-                              local:local,source:original,box:box,items:[item])
+            let current = try Disk.read(local)
+            return try FolderSession(folder:folder,device:id,expectedPeer:nil,connected:true,
+                              local:local,source:current,box:box,items:box.open(current))
         }
         let first = try preview()
         _ = try first.commit(box:box,local:local,choices:[:],journal:true)

@@ -79,7 +79,14 @@ private struct Chooser:View {
     }
 }
 
-@MainActor func chooseAccount(_ rows:[Item],site:Site,slot:VaultSlot,mode:FillMode,anchor:NSPoint,allow:Bool) -> (Item,Bool)? {
+@MainActor func chooseAccount(_ rows:[Item],site:Site,slot:VaultSlot,mode:FillMode,anchor:NSPoint,allow:Bool,showList:Bool) -> (Item,Bool)? {
+    if !showList, mode != .otpFill, let first = rows.first {
+        switch presentLoginCard(first,site:site,slot:slot,mode:mode,anchor:anchor,allow:allow,count:rows.count) {
+        case .use(let follow): return (first,follow)
+        case .close: return nil
+        case .others: break
+        }
+    }
     let window = NSPanel(contentRect:.zero,styleMask:[.titled,.fullSizeContentView],backing:.buffered,defer:false)
     window.titleVisibility = .hidden
     window.titlebarAppearsTransparent = true
@@ -103,4 +110,92 @@ private struct Chooser:View {
     window.orderOut(nil)
     window.contentView = nil
     return answer
+}
+
+private enum CardAction {
+    case use(Bool), others, close
+}
+
+// Keep the selected account and every alternative in the native process.
+private struct LoginCard:View {
+    let site:Site
+    let vault:String
+    let item:Item
+    let mode:FillMode
+    let count:Int
+    let allow:Bool
+    let finish:(CardAction)->Void
+    @State private var follow = false
+    private var action:String {
+        switch mode {
+        case .fill: return "登录"
+        case .username: return "填账号"
+        case .password: return "填密码"
+        case .otpFill: return "填验证码"
+        }
+    }
+    var body:some View {
+        VStack(spacing:9) {
+            HStack(spacing:6) {
+                Image(systemName:"lock.fill").foregroundStyle(.blue)
+                Text(verbatim:site.origin).font(.callout.weight(.medium)).fixedSize(horizontal:false,vertical:true)
+                Spacer(minLength:4)
+                Text(verbatim:vault).font(.caption).foregroundStyle(.secondary).lineLimit(1).frame(maxWidth:106)
+            }.padding(.horizontal,8)
+            HStack(spacing:12) {
+                Image(systemName:"key.fill").font(.system(size:19,weight:.medium))
+                    .foregroundStyle(Color(red:1,green:0.83,blue:0.47))
+                    .frame(width:40,height:40).background(Color(red:0.07,green:0.18,blue:0.34),in:Circle())
+                VStack(alignment:.leading,spacing:3) {
+                    Text(verbatim:item.name.isEmpty ? site.origin : item.name).font(.system(size:16,weight:.semibold))
+                    Text(verbatim:item.login.isEmpty ? "未设置用户名" : item.login).foregroundStyle(.secondary)
+                }.lineLimit(1).truncationMode(.middle)
+                    .frame(maxWidth:.infinity,alignment:.leading)
+                Button(action) { finish(.use(follow)) }
+                    .keyboardShortcut(.defaultAction).buttonStyle(.plain)
+                    .font(.system(size:16,weight:.bold)).foregroundStyle(.blue)
+                Button { finish(.close) } label: {
+                    Image(systemName:"xmark").font(.system(size:15,weight:.medium)).frame(width:24,height:30)
+                }.buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel("关闭登录卡片")
+            }.padding(.horizontal,17).frame(height:70)
+                .background(Color(nsColor:.controlBackgroundColor),in:Capsule())
+                .overlay(Capsule().strokeBorder(Color.blue.opacity(0.83),lineWidth:2))
+            Button { finish(.others) } label: {
+                HStack(spacing:6) {
+                    Text("其他登录信息")
+                    if count > 1 { Text("共 \(count) 项").font(.caption).foregroundStyle(.secondary) }
+                    Image(systemName:"chevron.down").font(.caption.bold())
+                }.padding(.horizontal,16).padding(.vertical,6).background(.regularMaterial,in:Capsule())
+            }.buttonStyle(.plain)
+            if allow {
+                Toggle("允许同一网站在 60 秒内确认下一步",isOn:$follow).font(.callout)
+            }
+            Text("仅填写，不自动提交。请核对网址和账号。").font(.caption).foregroundStyle(.secondary)
+        }.padding(16).frame(width:470).background(.regularMaterial)
+    }
+}
+
+@MainActor private func presentLoginCard(_ item:Item,site:Site,slot:VaultSlot,mode:FillMode,
+                                         anchor:NSPoint,allow:Bool,count:Int) -> CardAction {
+    let panel = NSPanel(contentRect:.zero,styleMask:[.titled,.fullSizeContentView],backing:.buffered,defer:false)
+    panel.titleVisibility = .hidden
+    panel.titlebarAppearsTransparent = true
+    panel.isReleasedWhenClosed = false
+    panel.level = .floating
+    panel.sharingType = .none
+    var result = CardAction.close
+    let view = NSHostingView(rootView:LoginCard(site:site,vault:slot.name,item:item,mode:mode,count:count,allow:allow) { selected in
+        result = selected
+        NSApp.stopModal()
+    })
+    panel.contentView = view
+    panel.setContentSize(view.fittingSize)
+    if let screen = NSScreen.screens.first(where:{ $0.frame.contains(anchor) }) ?? NSScreen.main {
+        let bounds = screen.visibleFrame.insetBy(dx:10,dy:12)
+        panel.setFrameTopLeftPoint(NSPoint(x:bounds.midX - panel.frame.width/2,y:bounds.maxY))
+    } else { panel.center() }
+    NSApp.runModal(for:panel)
+    panel.orderOut(nil)
+    panel.contentView = nil
+    return result
 }

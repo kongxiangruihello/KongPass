@@ -71,7 +71,7 @@ async function setupHints(tab) {
           if(now.active && now.url===tab.url && !now.pendingUrl) {
             await chrome.scripting.executeScript({target:{tabId:tab.id},files});
           }
-          status.textContent='已开启。登录框右侧会显示钥匙，点击后在本机选择账户。';
+          status.textContent='已开启。登录卡片会主动出现，点击登录或其他登录信息，在 Mac 上验证。';
         }
       } catch {status.textContent='设置未完成，请刷新网页并检查扩展的网站权限。';}
       finally {on=await enabled(site);draw();button.disabled=false;}
