@@ -59,7 +59,7 @@ struct ItemBrowser: View {
     }
     @ViewBuilder private func actions(_ item: Item) -> some View {
         Button("查看详情",systemImage:"sidebar.right") { marked.removeAll(); selection = item.id }
-        Button(item.isPinned ? "取消置顶" : "置顶",systemImage:item.isPinned ? "pin.slash" : "pin") { s.togglePin(item.id) }
+        Button(item.isPinned ? "取消置顶" : "置顶",systemImage:item.isPinned ? "pin.slash" : "pin") { s.performEdit { await s.togglePin(item.id) } }
         Button("编辑…",systemImage:"pencil") { edit(item) }
         Button(item.star ? "取消收藏" : "收藏",systemImage:item.star ? "star.slash" : "star") { favorite(item) }
         if !item.login.isEmpty || !item.password.isEmpty {

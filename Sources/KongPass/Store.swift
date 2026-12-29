@@ -81,12 +81,12 @@ import VaultCore
         folders = list
         return true
     }
-    func togglePin(_ id:UUID) {
+    func togglePin(_ id:UUID) async {
         tick()
         guard box != nil, !busy, !syncing, !updating, let index = items.firstIndex(where:{ $0.id == id }) else { return }
         var next = items
         next[index].info.pinned = items[index].isPinned ? nil : true
-        _ = save(next)
+        _ = await save(next)
     }
     func visit(_ id: UUID) {
         tick()
@@ -100,15 +100,14 @@ import VaultCore
             updateReview(next)
         }
     }
-    func combine(_ primary: Item, _ other: Item) -> Bool {
+    func combine(_ primary: Item, _ other: Item) async -> Bool {
         tick()
-        guard let recovery, !busy, !syncing, let a = catalog.item(primary.id), let b = catalog.item(other.id),
+        guard box != nil, !busy, !syncing, let a = catalog.item(primary.id), let b = catalog.item(other.id),
               a == primary, b == other else { return false }
         do {
             guard !blocksRemoval([b.id]) else { error = removalWarning; return false }
             let merged = try AccountKey.merge(keeping:a,removing:b)
-            _ = try recovery.discard(b)
-            guard organize(items.filter { $0.id != b.id }.map { $0.id == a.id ? merged : $0 },label:"合并账户") else { return false }
+            guard await organize(items.filter { $0.id != b.id }.map { $0.id == a.id ? merged : $0 },label:"合并账户",removed:[b]) else { return false }
             clear()
             message("已合并，另一项保存在回收站")
             return true
@@ -187,22 +186,18 @@ import VaultCore
     private(set) var snapshot: Data? { didSet { lastOrganization = nil } }
     private var lastOrganization:(label:String,before:Data)?
     var organizationUndoTitle:String? { lastOrganization?.label }
-    func organize(_ proposed:[Item],label:String) -> Bool {
-        guard let before = snapshot, save(proposed) else { return false }
+    func organize(_ proposed:[Item],label:String,removed:[Item] = [],importing:Bool = false) async -> Bool {
+        guard let before = snapshot, await save(proposed,removed:removed,importing:importing) else { return false }
         lastOrganization = (label,before)
         return true
     }
-    func undoOrganization(_ expected:UUID) -> Bool {
+    func undoOrganization(_ expected:UUID) async -> Bool {
         tick()
-        guard let box, catalog.revision == expected, let lastOrganization,
-              !busy, !syncing, !updating else { return false }
-        do {
-            let previous = try Health.verifiedItems(lastOrganization.before,box:box)
-            guard save(previous,restoring:true) else { return false }
-            clear()
-            message("已撤销" + lastOrganization.label)
-            return true
-        } catch { self.error = "撤销副本无法核对，请查看历史版本。"; return false }
+        guard catalog.revision == expected, let lastOrganization,
+              await save([],restoring:true,undo:lastOrganization.before) else { return false }
+        clear()
+        message("已撤销" + lastOrganization.label)
+        return true
     }
     @Published private(set) var presenting = Projection.active()
     func togglePresentation() {
@@ -309,7 +304,7 @@ import VaultCore
             else { message("浏览器请求已过期，请重新点击扩展。") }
         }
         enforceIdleLock()
-        if box != nil, let next = catalog.nextReview, next <= Date() { catalog = Catalog(items,reusing:catalog) }
+        if box != nil, !saving, let next = catalog.nextReview, next <= Date() { catalog = Catalog(items,reusing:catalog) }
         sampleIfNeeded()
     }
     private var drag: (token:String, ids:Set<UUID>, deadline:TimeInterval)?
@@ -326,8 +321,10 @@ import VaultCore
               !busy, !syncing, !updating, catalog.categories.contains(category),
               let next = try? BulkEdit.category(category).apply(items,ids:pending.ids) else { return false }
         let count = items.filter { pending.ids.contains($0.id) && $0.category != category }.count
-        guard count > 0, save(next) else { return false }
-        message("已移动 \(count) 项")
+        guard count > 0 else { return false }
+        performEdit { [self] in
+            if await save(next) { message("已移动 \(count) 项") }
+        }
         return true
     }
     func styleKey(_ name:String) -> String {
@@ -361,7 +358,7 @@ import VaultCore
         catalog = Catalog([])
         biometric = false
         touchStatus = ""
-        busy = false
+        busy = saving
         restore = nil
         unlockRequest = nil
         generation = UUID()
@@ -582,53 +579,72 @@ import VaultCore
         return Recovery(root:folder,box:box)
     }
     var recovery: Recovery? { box.map { Recovery(root:base,box:$0) } }
-    func trash(_ item: Item) -> Bool {
+    func trash(_ item:Item) async -> Bool {
         tick()
-        guard let recovery, !busy, !syncing, let current = items.first(where:{ $0.id == item.id }) else { return false }
-        do {
-            guard !blocksRemoval([current.id]) else { error = removalWarning; return false }
-            _ = try recovery.discard(current)
-            guard save(items.filter { $0.id != current.id }) else {
-                error += " 回收站保留了一份副本。"
-                return false
-            }
-            clear()
-            message("已移入本机回收站")
-            return true
-        } catch {
-            self.error = "无法写入加密回收站，项目仍保留在保险箱。"
-            return false
+        guard let current = catalog.item(item.id), Merge.equal(current,item) else { return false }
+        guard !blocksRemoval([current.id]) else { error = removalWarning; return false }
+        guard await save(items.filter { $0.id != current.id },removed:[current]) else { return false }
+        clear()
+        message("已移入本机回收站")
+        return true
+    }
+
+    @Published private(set) var saving = false
+
+    // Reject actions queued for a different session or an obsolete list.
+    func performEdit(_ action:@escaping @MainActor () async -> Void) {
+        let token = generation, revision = catalog.revision
+        guard box != nil, !busy, !syncing, !updating else { return }
+        Task { @MainActor in
+            self.enforceIdleLock()
+            guard self.generation == token, self.catalog.revision == revision,
+                  self.box != nil, !self.busy, !self.syncing, !self.updating else { return }
+            await action()
         }
     }
-    func save(_ proposed: [Item], restoring: Bool = false) -> Bool {
-        guard !busy, !syncing, !updating, let box, let snapshot else { return false }
+
+    func save(_ proposed:[Item], restoring:Bool = false, removed:[Item] = [],
+              importing:Bool = false, undo:Data? = nil) async -> Bool {
+        enforceIdleLock()
+        guard !busy, !saving, !syncing, !updating, let box, let snapshot else { return false }
+        let token = generation, previous = catalog, destination = file
+        let policy = review, unavailable = reviewUnavailable
+        saving = true
+        busy = true
+        defer {
+            saving = false
+            busy = false
+            if generation == token { sampleIfNeeded() }
+        }
         do {
-            guard review.permits(items,replacingWith:proposed),
-                  !reviewUnavailable || Set(items.map(\.id)).isSubset(of:Set(proposed.map(\.id))) else {
-                self.error = removalWarning
+            let outcome = try await Task.detached(priority:.userInitiated) { () throws -> VaultWriter.Outcome? in
+                let next = try undo.map { try Health.verifiedItems($0,box:box) } ?? proposed
+                guard policy.permits(previous.items,replacingWith:next),
+                      !unavailable || Set(previous.items.map(\.id)).isSubset(of:Set(next.map(\.id))) else { return nil }
+                return try VaultWriter.write(file:destination,box:box,snapshot:snapshot,previous:previous,
+                    proposed:next,restoring:restoring,removed:removed,importing:importing)
+            }.value
+            // Lock clears the UI immediately. The accepted write may finish, but
+            // never repopulate secrets or run success actions in a later session.
+            guard generation == token, self.box != nil else {
+                gateNotice = outcome == nil ? "保存被保护设置阻止，请解锁核对。" : "锁定前的保存已完成。"
                 return false
             }
-            let list = restoring ? proposed : catalog.stamped(proposed)
-            try Health.validateAttachments(list)
-            let data = try box.seal(list)
-            let archive = Recovery(root:base,box:box)
-            guard !PendingSave.pending(base), try Disk.read(file) == snapshot else { throw Failure.changed }
-            let saved = try archive.checkpoint(snapshot)
-            try PendingSave.begin(root:base,entry:saved,snapshot:snapshot,expected:data)
-            try Disk.commit(data, to: file, replacing: snapshot)
-            PendingSave.finish(base)
-            do { try archive.trim(keeping:saved) }
-            catch { message("已保存，但旧版本清理未完成。") }
-            self.snapshot = data
-            catalog = Catalog(list,reusing:catalog)
-            sampleIfNeeded()
+            guard let outcome else { error = removalWarning; return false }
+            self.snapshot = outcome.bytes
+            catalog = outcome.catalog
+            if outcome.cleanupPending { error = "已保存，但清理未完成。请重新解锁核对历史版本。" }
             return true
         } catch {
-            if (error as? Failure) == .changed {
-                self.error = "磁盘内容发生变化或写后核对失败。请锁定后重新打开，核对当前库与历史版本。"
-                return false
+            let reason:String
+            switch error as? Failure {
+            case .changed: reason = "磁盘内容已变化或写入核对未通过。请锁定后重新打开，核对当前库与历史版本。"
+            case .tooLarge: reason = "容量超限。请减少附件或记录后重试，保险箱上限 64 MiB。"
+            default: reason = "未能确认保存结果，请检查权限、磁盘空间和历史版本。"
             }
-            self.error = "未能保存。请检查磁盘空间、64 MiB 容量上限，或重新解锁以读取外部更改。"
+            if generation == token {
+                self.error = reason + (removed.isEmpty ? "" : " 回收站可能保留额外副本。")
+            } else { gateNotice = "锁定前的保存未能确认，请解锁核对。" }
             return false
         }
     }
@@ -657,15 +673,10 @@ import VaultCore
             busy = false
         }
     }
-    func importAccounts(_ incoming: [Item]) -> Bool {
-        guard !busy, !syncing, let snapshot, box != nil, !incoming.isEmpty else { return false }
-        do {
-            let target = base.appendingPathComponent("BeforeImport-" + UUID().uuidString + ".kongpass")
-            try Disk.checkedCopy(snapshot,to:target)
-            guard organize(items + incoming,label:"导入账户") else { error = ""; return false }
-            message("已导入 " + String(incoming.count) + " 个项目")
-            return true
-        } catch { return false }
+    func importAccounts(_ incoming:[Item]) async -> Bool {
+        guard !incoming.isEmpty, await organize(items + incoming,label:"导入账户",importing:true) else { return false }
+        message("已导入 " + String(incoming.count) + " 个项目")
+        return true
     }
     @Published private(set) var syncHint = ""
     @Published private(set) var checkingFolder = false
@@ -822,3 +833,56 @@ import VaultCore
         } catch { self.error = "备份未完成，请检查保险箱健康、目标文件名和目录权限。" }
     }
 }
+
+#if DEBUG
+extension Store {
+    // Only used by the CI layout harness, with a disposable folder and simulated records.
+    static func checkBackgroundWrites() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let s = Store()
+        s.slot = VaultSlot.personal(in:root)
+        let key = Box(salt:Data(repeating:5,count:16),key:SymmetricKey(size:.bits256))
+        let initial = try key.seal([])
+        try Disk.checkedCopy(initial,to:s.file)
+        s.box = key
+        s.snapshot = initial
+        var items = (0..<5000).map { n -> Item in
+            var item = Item(kind:.login)
+            item.name = "Fixture " + String(n)
+            item.login = "test-" + String(n)
+            return item
+        }
+        for n in 0..<4 {
+            items[n].info.files = [try Attachment(name:"fixture.bin",bytes:Data(repeating:7,count:Attachment.limit))]
+        }
+        let start = ProcessInfo.processInfo.systemUptime
+        let probe = Task { @MainActor in
+            precondition(s.saving && s.busy)
+            let duplicate = await s.save([])
+            precondition(!duplicate)
+            s.select(VaultSlot.personal(in:root.appendingPathComponent("other")))
+            precondition(s.slot.folder == root)
+            return ProcessInfo.processInfo.systemUptime-start
+        }
+        let ok = await s.save(items)
+        let delay = await probe.value
+        precondition(ok && !s.saving && !s.busy && s.items.count == 5000)
+        let elapsed = ProcessInfo.processInfo.systemUptime-start
+        print("Background save 5000 items 32 MiB attachments: main probe ms=\(delay*1000), total seconds=\(elapsed)")
+        let file = s.file
+        let lock = Task { @MainActor in
+            precondition(s.saving)
+            s.lock()
+            precondition(s.busy && s.box == nil && s.items.isEmpty && s.snapshot == nil)
+        }
+        let applied = await s.save([items[0]])
+        await lock.value
+        precondition(!applied && !s.busy && !s.saving && s.box == nil && s.items.isEmpty && s.snapshot == nil)
+        let disk = try Health.verifiedItems(Disk.read(file),box:key)
+        precondition(disk.count == 1 && disk[0].id == items[0].id && !PendingSave.pending(root))
+        print("Save overlap, slot switch and lock isolation passed")
+    }
+}
+#endif

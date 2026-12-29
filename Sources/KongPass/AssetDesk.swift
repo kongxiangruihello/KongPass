@@ -68,11 +68,11 @@ struct RenewalSummary:View {
         var copy = item
         do { try copy.advanceRenewal(); return copy } catch { return nil }
     }
-    private func advance() {
+    private func advance() async {
         s.tick()
         guard s.box != nil, let current = s.catalog.item(item.id), current == item,
               let next = following else { return }
-        if s.save(s.items.map { $0.id == item.id ? next : $0 }) { s.message("续费日期已推进一期") }
+        if await s.save(s.items.map { $0.id == item.id ? next : $0 }) { s.message("续费日期已推进一期") }
     }
     var body:some View {
         if let bill = item.info.billing {
@@ -91,7 +91,7 @@ struct RenewalSummary:View {
                 }
             }.padding(14).frame(maxWidth:.infinity,alignment:.leading).paperPanel()
             .alert("将续费日期推进一期？",isPresented:$confirm) {
-                Button("确认",action:advance)
+                Button("确认") { s.performEdit { await advance() } }
                 Button("取消",role:.cancel) {}
             } message: {
                 if let date = following?.info.expiresOn {
@@ -150,7 +150,7 @@ struct AssetDesk:View {
                 Spacer()
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-        }.padding(20).frame(width:630,height:540).background(Ink.page)
+        }.padding(20).frame(width:630,height:540).savingVault(s.saving).background(Ink.page)
         .onAppear { bills = initial == AssetFamily.subscription.key }
     }
 }

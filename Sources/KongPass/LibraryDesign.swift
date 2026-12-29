@@ -50,7 +50,7 @@ struct RecordHeading:View {
     let edit,favorite:()->Void
     private var controls:some View {
         HStack(spacing:8) {
-            Button(item.isPinned ? "取消置顶" : "置顶",systemImage:item.isPinned ? "pin.fill" : "pin") { s.togglePin(item.id) }
+            Button(item.isPinned ? "取消置顶" : "置顶",systemImage:item.isPinned ? "pin.fill" : "pin") { s.performEdit { await s.togglePin(item.id) } }
                 .foregroundStyle(Ink.jade).labelStyle(.iconOnly).help(item.isPinned ? "取消置顶" : "置顶")
             Button(item.star ? "取消收藏" : "收藏",systemImage:item.star ? "star.fill" : "star",action:favorite)
                 .labelStyle(.iconOnly).foregroundStyle(Ink.brass).help(item.star ? "取消收藏" : "收藏")

@@ -72,22 +72,23 @@ struct BatchView: View {
             let next: [Item]
             switch choice {
             case .trash, .move:
-                guard let recovery = s.recovery else { throw Failure.changed }
-                for item in picked { _ = try recovery.discard(item) }
                 next = current.filter { !ids.contains($0.id) }
             case .category: next = try BulkEdit.category(value).apply(current,ids:ids)
             case .add,.remove: next = try BulkEdit.tag(value,remove:choice == .remove).apply(current,ids:ids)
             case .star,.unstar: next = try BulkEdit.favorite(choice == .star).apply(current,ids:ids)
             case .copy: return
             }
-            let saved = choice == .move || choice == .trash ? s.save(next) : s.organize(next,label:choice.rawValue)
-            guard saved else { s.error = ""; throw Failure.changed }
+            let saved:Bool
+            if choice == .move || choice == .trash { saved = await s.save(next,removed:picked) }
+            else { saved = await s.organize(next,label:choice.rawValue) }
+            guard token == s.generation else { return }
+            guard saved else { throw Failure.changed }
             if choice == .move || choice == .trash { s.clear() }
             s.message("\(choice.rawValue) · 已处理 \(picked.count) 项")
             dismiss()
         } catch {
             if copied {
-                problem = "目标库已写入，源库未移除。请核对两库，勿重复移动。"
+                problem = "目标库已写入，源库状态待核对。请核对两库，勿重复移动。"
                 ids.removeAll()
             } else {
                 problem = choice.transfer ? "请检查目标库密码、容量和文件状态。源库未移除项目，请核对目标库后再试。" : "批量保存未完成。请检查磁盘空间及文件状态，回收站可能保留额外副本。"

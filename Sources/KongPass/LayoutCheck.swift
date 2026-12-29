@@ -40,6 +40,15 @@ import VaultCore
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.accessory)
         checkCopies()
+        var finished = false
+        Task { @MainActor in
+            do { try await Store.checkBackgroundWrites() }
+            catch { fatalError("Background save fixture failed: " + String(describing:error)) }
+            finished = true
+        }
+        let limit = Date().addingTimeInterval(120)
+        while !finished && Date() < limit { RunLoop.current.run(until:Date().addingTimeInterval(0.02)) }
+        precondition(finished)
         let store = Store()
         let entries = ["模拟账户 · 统一身份认证中心与教务系统","示例邮件","学习平台","个人资料","资料库"].map { name in
             var item = Item(kind:.login)

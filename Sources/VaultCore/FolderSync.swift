@@ -46,7 +46,7 @@ public struct Merge {
         differences = changes
     }
     // Passwords can differ even when Swift considers their Unicode text equivalent.
-    static func equal(_ a:Item?,_ b:Item?) -> Bool {
+    public static func equal(_ a:Item?,_ b:Item?) -> Bool {
         guard let a, let b else { return a == nil && b == nil }
         // Equatable checks structure, counts and raw attachment bytes. Swift
         // String equality normalizes Unicode, so also check every free text field.

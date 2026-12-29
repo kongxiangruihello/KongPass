@@ -193,7 +193,7 @@ struct Gate: View {
                 }.buttonStyle(.link)
             }
             if s.busy { ProgressView().controlSize(.small) }
-            Text("4.6.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("4.7.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:316).padding(26)
                 .paperPanel(20)
                 .shadow(color:.black.opacity(0.07),radius:18,y:8)
@@ -269,7 +269,7 @@ struct LibraryView: View {
         i.star = filter == "+"
         draft = i
     }
-    func update(_ i: Item) -> Bool {
+    func update(_ i: Item) async -> Bool {
         var list = s.items
         var updated = i
         if let n = list.firstIndex(where:{ $0.id == i.id }) {
@@ -279,7 +279,7 @@ struct LibraryView: View {
             if i.info.type == .login { updated.info.passwordUpdated = Date() }
             list.append(updated)
         }
-        return s.save(list)
+        return await s.save(list)
     }
     var body: some View {
         let timeline = filter == "added" || filter == "modified"
@@ -383,7 +383,7 @@ struct LibraryView: View {
             ItemBrowser(s:s,results:results,query:query,selection:$selected,marked:$marked,cards:cards,timeline:timeline ? filter : nil,edit:{ draft = $0 },favorite:{ item in
                 var changed = item
                 changed.star.toggle()
-                _ = update(changed)
+                s.performEdit { _ = await update(changed) }
             },remove:{ deleting = $0 })
             }
             .background(Ink.page)
@@ -393,7 +393,7 @@ struct LibraryView: View {
                 Detail(s:s, item:i, edit:{ draft = i }, favorite:{
                     var changed = i
                     changed.star.toggle()
-                    _ = update(changed)
+                    s.performEdit { _ = await update(changed) }
                 }, delete:{ deleting = i }).id(i.id)
             } else {
                 Overview(security:{ securityOpen = true },name:s.slot.name,catalog:s.catalog,recent:s.recent.ids,openItem:{ s.requested = $0 },generate:{ s.generatorOpen = true },filter:{ key in
@@ -402,10 +402,11 @@ struct LibraryView: View {
                    wallet:{ walletOpen = true },cabinet:{ cabinetOpen = true })
             }
         }
+        .disabled(s.saving)
         .toolbarBackground(Ink.rail,for:.windowToolbar)
         .toolbar {
             Button("批量整理",systemImage:"checklist") { batch = true }
-                .disabled(rows.isEmpty).keyboardShortcut("b",modifiers:[.command,.shift]).help("批量整理当前结果 ⇧⌘B")
+                .disabled(rows.isEmpty || s.saving).keyboardShortcut("b",modifiers:[.command,.shift]).help("批量整理当前结果 ⇧⌘B")
             Button("密码生成器",systemImage:"key.fill") { s.generatorOpen = true }
                 .keyboardShortcut("g",modifiers:[.command,.shift]).help("密码生成器 ⇧⌘G")
             Menu {
@@ -424,9 +425,10 @@ struct LibraryView: View {
                     else { ledger = true }
                 } else { create(Kind.allCases.first { filter == "k:" + $0.rawValue } ?? .login) }
             }
-            .keyboardShortcut("n").help("新建当前类型，点箭头选择其他类型")
+            .disabled(s.saving).keyboardShortcut("n").help("新建当前类型，点箭头选择其他类型")
             Button("保险箱概览",systemImage:"house") { marked.removeAll(); selected = nil; filter = "*"; query = "" }
                 .keyboardShortcut("0").help("返回保险箱概览 ⌘0")
+            if s.saving { ProgressView("正在保存…").controlSize(.small) }
             ClipClock(s:s).font(.caption)
             Button("锁定",systemImage:"lock.fill") { s.lock() }.help("锁定 ⌘L")
         }
@@ -508,7 +510,8 @@ struct LibraryView: View {
         }
         .sheet(item:$draft,onDismiss:{ webSave = nil }) { item in
             Editor(item:item,categories:categories,webSave:webSave) { value in
-                if update(value) {
+                s.performEdit {
+                    guard await update(value) else { return }
                     if !s.catalog.accepts(value,filter:filter) { filter = "*" }
                     if !value.matches(query) { query = "" }
                     selected = value.id; draft = nil
@@ -516,7 +519,7 @@ struct LibraryView: View {
             }.environmentObject(s)
         }
         .alert("移入本机回收站？",isPresented:Binding(get:{ deleting != nil },set:{ if !$0 { deleting = nil } }),presenting:deleting) { i in
-            Button("移入回收站",role:.destructive) { if s.trash(i) { selected = nil } }
+            Button("移入回收站",role:.destructive) { s.performEdit { if await s.trash(i) { selected = nil } } }
             Button("取消",role:.cancel) {}
         } message: { i in Text(i.name + " 将从当前库移除。下次手动同步可能把删除操作传到另一台 Mac。") }
     }

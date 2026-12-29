@@ -100,7 +100,7 @@ struct MergePanel: View {
             }
         }.padding(14).background(.orange.opacity(0.08),in:RoundedRectangle(cornerRadius:14))
         .alert("保留当前账户并合并？",isPresented:Binding(get:{ other != nil },set:{ if !$0 { other = nil } }),presenting:other) { peer in
-            Button("确认合并",role:.destructive) { if s.combine(item,peer) { s.requested = item.id } }
+            Button("确认合并",role:.destructive) { s.performEdit { if await s.combine(item,peer) { s.requested = item.id } } }
             Button("取消",role:.cancel) {}
         } message: { peer in
             Text("保留「\(item.name)」的名称、网址、分类和密码。合并标签、备注、字段和附件，保留置顶和较早的复核日期。另一项「\(peer.name)」移入回收站，不同密码加入历史，最多保留 10 条。下次同步会显示这些改动。")
@@ -127,9 +127,10 @@ struct CategoryRename: View {
                 Button("确认移动") {
                     var items = s.items
                     for n in items.indices where items[n].category == source { items[n].category = value }
-                    if s.save(items) { finish(value); dismiss() }
+                    let name = value
+                    s.performEdit { if await s.save(items) { finish(name); dismiss() } }
                 }.disabled(value.isEmpty || value == source)
             }
-        }.padding(22).frame(width:390)
+        }.padding(22).frame(width:390).savingVault(s.saving)
     }
 }

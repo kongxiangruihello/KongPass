@@ -93,3 +93,62 @@ final class IntegrityTests:XCTestCase {
         XCTAssertEqual(renamed.access("wg",scope:.files).first?.filename,"文稿.pdf")
     }
 }
+
+extension IntegrityTests {
+    func testWriterPreservesPriorVersionAndTrash() throws {
+        let item = Item(kind:.login)
+        let original = try box.seal([item])
+        try Disk.checkedCopy(original,to:local)
+        let archive = Recovery(root:root,box:box)
+        let result = try VaultWriter.write(file:local,box:box,snapshot:original,previous:Catalog([item]),
+            proposed:[],removed:[item])
+        XCTAssertEqual(try Disk.read(local),result.bytes)
+        XCTAssertTrue(result.catalog.items.isEmpty)
+        XCTAssertFalse(PendingSave.pending(root))
+        XCTAssertFalse(result.cleanupPending)
+        let history = try XCTUnwrap(archive.list(.history).first)
+        XCTAssertEqual(try Disk.read(history.id),original)
+        let trash = try XCTUnwrap(archive.list(.trash).first)
+        XCTAssertEqual(try archive.read(trash).0,[item])
+    }
+
+    func testWriterRejectsChangedFileAndPendingSave() throws {
+        let bytes = try box.seal([])
+        try Disk.checkedCopy(bytes,to:local)
+        let archive = Recovery(root:root,box:box)
+        XCTAssertThrowsError(try VaultWriter.write(file:local,box:box,snapshot:box.seal([]),
+            previous:Catalog([]),proposed:[Item()]))
+        XCTAssertTrue(try archive.list(.history).isEmpty)
+        let entry = try archive.checkpoint(bytes)
+        try PendingSave.begin(root:root,entry:entry,snapshot:bytes)
+        XCTAssertThrowsError(try VaultWriter.write(file:local,box:box,snapshot:bytes,
+            previous:Catalog([]),proposed:[Item()]))
+        XCTAssertTrue(PendingSave.pending(root))
+        XCTAssertEqual(try Disk.read(local),bytes)
+    }
+
+    func testWriterDoesNotPublishInvalidDraft() throws {
+        let bytes = try box.seal([])
+        try Disk.checkedCopy(bytes,to:local)
+        let item = Item()
+        XCTAssertThrowsError(try VaultWriter.write(file:local,box:box,snapshot:bytes,
+            previous:Catalog([]),proposed:[item,item],importing:true))
+        XCTAssertEqual(try Disk.read(local),bytes)
+        XCTAssertFalse(PendingSave.pending(root))
+        XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath:root.path).contains { $0.hasPrefix("BeforeImport-") })
+    }
+
+    func testWriterRestoresDatesAndBacksUpImport() throws {
+        let bytes = try box.seal([])
+        try Disk.checkedCopy(bytes,to:local)
+        var item = Item()
+        item.info.addedAt = Date(timeIntervalSince1970:10000)
+        let r = try VaultWriter.write(file:local,box:box,snapshot:bytes,
+            previous:Catalog([]),proposed:[item],restoring:true,importing:true)
+        XCTAssertEqual(r.catalog.items.first?.info.addedAt,item.info.addedAt)
+        XCTAssertEqual(try box.open(Disk.read(local)),[item])
+        let copy = try XCTUnwrap(FileManager.default.contentsOfDirectory(at:root,includingPropertiesForKeys:nil)
+            .first { $0.lastPathComponent.hasPrefix("BeforeImport-") })
+        XCTAssertEqual(try Disk.read(copy),bytes)
+    }
+}

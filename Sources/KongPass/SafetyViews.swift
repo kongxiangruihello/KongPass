@@ -33,12 +33,12 @@ struct Issues: View {
         case .missingOTP: return "KongPass 未记录验证码，网站可能已启用其他验证方式"
         }
     }
-    private func toggle(_ finding: Finding) {
+    private func toggle(_ finding: Finding) async {
         s.tick()
         guard !s.busy, !s.syncing, let current = s.catalog.item(item.id), current == item else { return }
         var changed = current
         changed.toggleFinding(finding)
-        if s.save(s.items.map { $0.id == changed.id ? changed : $0 }) {
+        if await s.save(s.items.map { $0.id == changed.id ? changed : $0 }) {
             s.message(changed.info.mutedChecks?.contains(finding.rawValue) == true ? "已忽略提醒，评分不变" : "已恢复提醒")
         }
     }
@@ -59,7 +59,7 @@ struct Issues: View {
                         HStack {
                             Text(reason(finding)).foregroundStyle(muted ? Color.secondary : Color.primary)
                             Spacer()
-                            Button(muted ? "恢复提醒" : "忽略") { toggle(finding) }
+                            Button(muted ? "恢复提醒" : "忽略") { s.performEdit { await toggle(finding) } }
                         }
                     }
                     if !findings.isEmpty {
@@ -214,10 +214,12 @@ struct ImportSheet: View {
                 Button("确认导入") {
                     guard let plan = preview, !selected.isEmpty else { return }
                     let incoming = (plan.added + plan.alternatives).filter { selected.contains($0.id) }
-                    if s.importAccounts(incoming) { done(); dismiss() }
-                    else { issue = "未修改原库。请检查备份权限、磁盘空间和库容量。" }
+                    s.performEdit {
+                        if await s.importAccounts(incoming) { done(); dismiss() }
+                        else { issue = "未能确认导入，请核对保险箱、备份权限和磁盘空间。" }
+                    }
                 }.buttonStyle(.borderedProminent).disabled(preview == nil || selected.isEmpty)
             }
-        }.padding(22).frame(width:600)
+        }.padding(22).frame(width:600).savingVault(s.saving)
     }
 }

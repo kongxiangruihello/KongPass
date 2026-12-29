@@ -25,14 +25,14 @@ struct OrganizerDesk:View {
             plan = draft
         } catch { status = "请检查输入内容，或重新选择账户。" }
     }
-    private func save(_ draft:OrganizePreview) {
+    private func save(_ draft:OrganizePreview) async {
         s.tick()
         guard !blocked, let items = try? draft.applying(to:s.catalog) else {
             plan = nil
             status = "保险箱状态已变化，请重新预览。"
             return
         }
-        if s.organize(items,label:draft.operation.rawValue) {
+        if await s.organize(items,label:draft.operation.rawValue) {
             status = "已更改 \(draft.changes.count) 项。"
             selected.removeAll()
         } else { status = s.error.isEmpty ? "未能保存，请核对当前保险箱。" : s.error }
@@ -124,7 +124,7 @@ struct OrganizerDesk:View {
                 Spacer()
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-        }.padding(20).frame(width:765,height:565).background(Ink.page).tint(Ink.jade)
+        }.padding(20).frame(width:765,height:565).background(Ink.page).savingVault(s.saving).tint(Ink.jade)
         .task(id:s.catalog.revision) {
             let catalog = s.catalog, review = s.review
             selected.removeAll()
@@ -148,13 +148,13 @@ struct OrganizerDesk:View {
                 HStack {
                     Button("取消") { plan = nil }.keyboardShortcut(.cancelAction)
                     Spacer()
-                    Button("确认应用") { save(draft) }.disabled(blocked).buttonStyle(.borderedProminent)
+                    Button("确认应用") { s.performEdit { await save(draft) } }.disabled(blocked).buttonStyle(.borderedProminent)
                 }
-            }.padding(20).frame(width:570,height:420).background(Ink.page)
+            }.padding(20).frame(width:570,height:420).background(Ink.page).savingVault(s.saving)
         }
         .alert("撤销最近一次整理？",isPresented:Binding(get:{ undoRevision != nil },set:{ if !$0 { undoRevision = nil } }),presenting:undoRevision) { revision in
             Button("取消",role:.cancel) {}
-            Button("确认撤销") { status = s.undoOrganization(revision) ? "已恢复整理前的记录。" : "无法撤销，请核对历史版本。" }
+            Button("确认撤销") { s.performEdit { status = (await s.undoOrganization(revision)) ? "已恢复整理前的记录。" : "无法撤销，请核对历史版本。" } }
         } message: { _ in Text("恢复操作前的保险箱记录，保留回收站和历史副本。下次同步可能传递这些变化。") }
     }
 }

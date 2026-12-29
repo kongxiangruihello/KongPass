@@ -348,7 +348,7 @@ struct Editor: View {
                     save(item)
                 }.keyboardShortcut(.defaultAction).disabled((webSave != nil && (!accepted || item.password.isEmpty || webSave?.issue(item,current:s.catalog.item(item.id)) != nil)) || item.missing != nil || (kind == .login && (try? Site.additional(aliases,primary:item.site)) == nil))
             }.padding()
-        }.frame(width:540,height:590)
+        }.frame(width:540,height:590).savingVault(s.saving)
         .sheet(isPresented:$generator) { Generator(s:s,use:{ item.password = $0 }) }
         .onAppear { tags = item.info.tags.joined(separator:"，"); aliases = (item.info.otherSites ?? []).joined(separator:"\n") }
     }
@@ -402,6 +402,17 @@ private struct PersonFields: View {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+extension View {
+    func savingVault(_ active:Bool) -> some View {
+        disabled(active).interactiveDismissDisabled(active).overlay {
+            if active {
+                ProgressView("正在保存并核对…")
+                    .padding(18).background(.regularMaterial,in:RoundedRectangle(cornerRadius:14))
             }
         }
     }

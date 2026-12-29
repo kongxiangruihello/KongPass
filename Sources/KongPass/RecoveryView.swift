@@ -61,7 +61,7 @@ struct RecoveryView: View {
             }
         }
     }
-    private func apply(whole: Bool = false, purge: Bool = false, overwrite:Bool = false) {
+    private func apply(whole: Bool = false, purge: Bool = false, overwrite:Bool = false) async {
         s.tick()
         guard let archive = s.archive(area), let entry, entry.area == area, let fingerprint, !s.syncing, !s.busy, !s.updating else { return }
         do {
@@ -78,7 +78,7 @@ struct RecoveryView: View {
                 if overwrite && area != .trash { next = try VersionDiff.replace(item,in:s.items) }
                 else { next = Recovery.insert(item,into:s.items) }
             } else { return }
-            guard s.save(next,restoring:true) else { problem = s.error; s.error = ""; return }
+            guard await s.save(next,restoring:true) else { problem = s.error; s.error = ""; return }
             s.clear()
             if area == .trash {
                 do { try archive.purge(entry,matching:fingerprint) }
@@ -154,14 +154,14 @@ struct RecoveryView: View {
                     Button("替换当前项…") { single = true }.disabled(target.map { changes?.changed.contains($0) != true } ?? true)
                     Button("恢复整个版本…") { replacing = true }.disabled(fingerprint == nil)
                 }
-                Button(area == .trash ? "恢复选中项目" : "另存选中项") { apply() }.buttonStyle(.borderedProminent).disabled(target == nil)
+                Button(area == .trash ? "恢复选中项目" : "另存选中项") { s.performEdit { await apply() } }.buttonStyle(.borderedProminent).disabled(target == nil)
             }
-        }.padding(24).frame(width:790,height:510).background(Ink.page).tint(Ink.jade)
+        }.padding(24).frame(width:790,height:510).background(Ink.page).savingVault(s.saving).tint(Ink.jade)
         .sheet(isPresented:$settings,onDismiss:{ reload() }) { BackupControls(s:s) }
         .onChange(of:query) { target = nil }
         .onChange(of:changedOnly) { target = nil }
         .alert("用历史记录替换当前项？",isPresented:$single) {
-            Button("保存快照并替换",role:.destructive) { apply(overwrite:true) }
+            Button("保存快照并替换",role:.destructive) { s.performEdit { await apply(overwrite:true) } }
             Button("取消",role:.cancel) {}
         } message: { Text("将替换同一编号的全部字段、密码历史与附件。其他项目保持原样。下次手动同步可能传递这次修改。") }
         .sheet(isPresented:$multiple) { RestoreMany(s:s) { id in multiple = false; done(id) } }
@@ -169,11 +169,11 @@ struct RecoveryView: View {
         .onChange(of:area) { _,_ in reload() }
         .onChange(of:selection) { _,_ in preview() }
         .alert("从回收站永久清除？",isPresented:$deleting) {
-            Button("清除",role:.destructive) { apply(purge:true) }
+            Button("清除",role:.destructive) { s.performEdit { await apply(purge:true) } }
             Button("取消",role:.cancel) {}
         } message: { Text("此操作不可撤销。其他备份可能仍包含此项目。") }
         .alert("用这 \(records.count) 项替换本机的 \(s.items.count) 项？",isPresented:$replacing) {
-            Button("备份并替换",role:.destructive) { apply(whole:true) }
+            Button("备份并替换",role:.destructive) { s.performEdit { await apply(whole:true) } }
             Button("取消",role:.cancel) {}
         } message: { Text("会先保存当前库的加密版本。此版本之后的改动将从当前库移除。") }
     }

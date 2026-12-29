@@ -36,7 +36,7 @@ struct RestoreMany: View {
             if unreadable > 0 { problem = "\(unreadable) 个文件无法读取，已保留。" }
         } catch { problem = "回收站不可用。" }
     }
-    private func restore() {
+    private func restore() async {
         s.tick()
         guard let archive = s.recovery, !ids.isEmpty, !s.busy, !s.syncing else { return }
         let chosen = rows.filter { ids.contains($0.id) }
@@ -56,7 +56,7 @@ struct RestoreMany: View {
                 }
                 next.append(item)
             }
-            guard chosen.count == ids.count, s.save(next,restoring:true) else { s.error = ""; throw Failure.changed }
+            guard chosen.count == ids.count, await s.save(next,restoring:true) else { s.error = ""; throw Failure.changed }
             var remaining = 0
             for row in chosen {
                 do { try archive.purge(row.entry,matching:row.digest) } catch { remaining += 1 }
@@ -90,10 +90,10 @@ struct RestoreMany: View {
                 Spacer()
                 Button("恢复所选项目…") { confirming = true }.disabled(ids.isEmpty)
             }
-        }.frame(width:520,height:340).padding(20).task { await load() }
+        }.frame(width:520,height:340).padding(20).savingVault(s.saving).task { await load() }
         .alert("恢复 \(ids.count) 项到「\(s.slot.name)」？",isPresented:$confirming) {
             Button("取消",role:.cancel) {}
-            Button("恢复",action:restore)
+            Button("恢复") { s.performEdit { await restore() } }
         } message: { Text("相同编号的项目另存为副本。写入成功后再移除对应回收站文件。") }
     }
 }

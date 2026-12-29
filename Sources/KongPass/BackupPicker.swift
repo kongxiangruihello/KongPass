@@ -37,13 +37,13 @@ struct BackupPicker: View {
             } catch { problem = "无法打开，请核对文件和备份生成时的主密码。" }
         }
     }
-    private func restore() {
+    private func restore() async {
         s.tick()
         guard let backup, s.box != nil, !s.busy, !s.syncing else { return }
         do {
             let additions = try backup.additions(selected,current:s.catalog)
             guard let first = additions.first else { problem = "所选记录已存在，没有写入。"; return }
-            guard s.importAccounts(additions) else { problem = "未完成写入，请检查空间、容量和文件状态。"; return }
+            guard await s.importAccounts(additions) else { problem = "未完成写入，请检查空间、容量和文件状态。"; return }
             done(first.id)
         } catch Failure.tooLarge { problem = "附件总量超过 32 MiB，请减少选择的项目。" }
         catch { problem = "来源文件已变化或无法读取，请重新选择。" }
@@ -95,10 +95,10 @@ struct BackupPicker: View {
                 Button("找回所选项目…") { confirming = true }.buttonStyle(.borderedProminent)
                     .disabled(selected.isEmpty || s.busy || s.syncing)
             }
-        }.padding(24).frame(width:640,height:480).disabled(working)
+        }.padding(24).frame(width:640,height:480).disabled(working).savingVault(s.saving)
         .alert("将所选 \(selected.count) 项导入「\(s.slot.name)」？",isPresented:$confirming) {
             Button("取消",role:.cancel) {}
-            Button("备份并导入",action:restore)
+            Button("备份并导入") { s.performEdit { await restore() } }
         } message: { Text("会跳过相同记录。恢复的旧账户可用于浏览器填充，也可能在下次手动同步时传到另一台 Mac。") }
     }
 }
