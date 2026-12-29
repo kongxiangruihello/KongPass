@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as work,sync_playwright() as p:
     ctx=p.chromium.launch_persistent_context(work+'/profile',channel='chromium',headless=True,
         args=['--disable-extensions-except='+str(d),'--load-extension='+str(d)])
     w=ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event('serviceworker',timeout=15000)
-    w.evaluate("""()=>{self.calls=[];chrome.runtime.sendNativeMessage=async(h,m)=>{calls.push(m);if(m.action)return {status:'opened'};return {origin:m.origin,status:'ok',login:m.picker==='list'?'alternate':'sample',password:'demo'}}}""")
+    w.evaluate("""()=>{self.calls=[];chrome.runtime.sendNativeMessage=async(h,m)=>{calls.push(m);if(m.action)return {status:'opened'};return {submit:m.submit==='confirm'&&!self.legacy?'confirmed':undefined,origin:m.origin,status:'ok',login:m.picker==='list'?'alternate':'sample',password:'demo'}}}""")
     w.evaluate("""()=>{chrome.runtime.connectNative=host=>{
       let onmessage,closed;
       return {onMessage:{addListener(fn){onmessage=fn},removeListener(){}},
@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory() as work,sync_playwright() as p:
         disconnect(){closed?.()}};
     }}""")
     page=ctx.pages[0]
-    page.route('**/*',lambda r:r.fulfill(content_type='text/html',body="""<!doctype html><style>input{width:320px;height:55px}form{margin:100px}</style><form onsubmit="event.preventDefault()"><input placeholder="学工号/Account ID"><br><input type=password placeholder="密码/Password"><br><button>Login</button></form>"""))
+    page.route('**/*',lambda r:r.fulfill(content_type='text/html',body="""<!doctype html><style>input{width:320px;height:55px}form{margin:100px}</style><form method="post" onsubmit="event.preventDefault()"><input placeholder="学工号/Account ID"><br><input type=password placeholder="密码/Password"><br><button>Login</button></form>"""))
     page.goto('https://login.example.org/sso')
     user=page.locator('input').first
     user.click()
@@ -108,16 +108,41 @@ with tempfile.TemporaryDirectory() as work,sync_playwright() as p:
     page.mouse.click(500,94)
     expect(user).to_have_value('alternate')
     expect(page.locator('input').last).to_have_value('demo')
-    assert page.evaluate("window.submits")==0
-    assert w.evaluate('calls.at(-1)')=={'origin':'https://login.example.org','picker':'list'}
+    page.wait_for_function("window.submits===1")
+    page.wait_for_timeout(150)
+    assert page.evaluate("window.submits")==1
+    assert w.evaluate('calls.at(-1)')=={'submit':'confirm','origin':'https://login.example.org','picker':'list'}
     card()
     page.mouse.click(645,44)
     expect(user).to_have_value('sample')
-    assert w.evaluate('calls.at(-1)')=={'origin':'https://login.example.org'}
+    assert w.evaluate('calls.at(-1)')=={'submit':'confirm','origin':'https://login.example.org'}
     expect(page.locator('input').last).to_have_value('demo')
-    assert page.evaluate("window.submits")==0
+    page.wait_for_function("window.submits===1")
+    page.wait_for_timeout(150)
+    assert page.evaluate("window.submits")==1
     assert len(w.evaluate('calls'))==6
     print('Login capsule, close and alternate account selection OK')
+    def check_login(script,expected):
+        card()
+        page.locator('form').evaluate("(f)=>{const b=f.querySelector('button');"+script+"}")
+        page.mouse.click(645,44)
+        expect(user).to_have_value('sample')
+        expect(page.locator('input[type=password]')).to_have_value('demo')
+        page.wait_for_timeout(250)
+        assert page.evaluate('window.submits')==expected,script
+    check_login("b.innerHTML='<span>登 录</span>';b.disabled=true;f.oninput=()=>b.disabled=false",1)
+    check_login("f.oninput=()=>{f.oninput=null;f.requestSubmit()}",1)
+    check_login("b.textContent='下一步'",0)
+    check_login("f.prepend('第1步，共2步')",0)
+    check_login("f.insertAdjacentHTML('beforeend','<input placeholder=验证码>')",0)
+    check_login("f.oninput=()=>f.append('请完成人机验证')",0)
+    check_login("f.method='get'",0)
+    check_login("f.append(b.cloneNode(true))",0)
+    check_login("f.oninput=()=>f.action='/changed'",0)
+    check_login("f.oninput=()=>b.replaceWith(b.cloneNode(true))",0)
+    w.evaluate("self.legacy=true")
+    check_login("b.textContent='Sign On'",0)
+    print('One submission only, challenge, staged login, ambiguous or changed forms and old bridge OK')
     page.goto('https://other.example.org/login')
     user.click()
     expect(host).to_have_count(0)

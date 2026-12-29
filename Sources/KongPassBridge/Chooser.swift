@@ -7,6 +7,7 @@ private struct Chooser:View {
     let vault:String
     let rows:[Item]
     let mode:FillMode
+    let login:Bool
     let canContinue:Bool
     let finish:(Item?,Bool)->Void
     @State private var search = ""
@@ -62,11 +63,11 @@ private struct Chooser:View {
                 Toggle("同一标签页和网站，60 秒内允许下一步只确认一次",isOn:$follow)
                     .help("仅限此账户的下一步密码或动态验证码，仍须手动确认。")
             }
-            Text("核对网址及账户。↑ ↓ 选择，回车填写，不自动提交。").font(.caption).foregroundStyle(.secondary)
+            Text(login ? "核对网址及账户，回车填写并登录。遇到验证码或分步登录时停下。" : "核对网址及账户。↑ ↓ 选择，回车填写，不自动提交。").font(.caption).foregroundStyle(.secondary)
             HStack {
                 Button("取消") { finish(nil,false) }.keyboardShortcut(.cancelAction)
                 Spacer()
-                Button(mode.title) { if indices.indices.contains(index) { finish(rows[indices[index]],follow) } }
+                Button(login ? "填写并登录" : mode.title) { if indices.indices.contains(index) { finish(rows[indices[index]],follow) } }
                     .disabled(!indices.indices.contains(index)).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
             }
         }.padding(16).frame(width:454).onAppear { focused = true }
@@ -79,9 +80,9 @@ private struct Chooser:View {
     }
 }
 
-@MainActor func chooseAccount(_ rows:[Item],site:Site,slot:VaultSlot,mode:FillMode,anchor:NSPoint,allow:Bool,showList:Bool) -> (Item,Bool)? {
+@MainActor func chooseAccount(_ rows:[Item],site:Site,slot:VaultSlot,mode:FillMode,anchor:NSPoint,allow:Bool,showList:Bool,login:Bool) -> (Item,Bool)? {
     if !showList, mode != .otpFill, let first = rows.first {
-        switch presentLoginCard(first,site:site,slot:slot,mode:mode,anchor:anchor,allow:allow,count:rows.count) {
+        switch presentLoginCard(first,site:site,slot:slot,mode:mode,anchor:anchor,allow:allow,count:rows.count,login:login) {
         case .use(let follow): return (first,follow)
         case .close: return nil
         case .others: break
@@ -93,7 +94,7 @@ private struct Chooser:View {
     window.level = .floating
     window.isReleasedWhenClosed = false
     var answer:(Item,Bool)?
-    let view = NSHostingView(rootView:Chooser(origin:site.origin,vault:slot.name,rows:rows,mode:mode,canContinue:allow) { item,follow in
+    let view = NSHostingView(rootView:Chooser(origin:site.origin,vault:slot.name,rows:rows,mode:mode,login:login,canContinue:allow) { item,follow in
         if let item { answer = (item,follow) }
         NSApp.stopModal()
     })
@@ -122,13 +123,14 @@ private struct LoginCard:View {
     let vault:String
     let item:Item
     let mode:FillMode
+    let login:Bool
     let count:Int
     let allow:Bool
     let finish:(CardAction)->Void
     @State private var follow = false
     private var action:String {
         switch mode {
-        case .fill: return "登录"
+        case .fill: return login ? "登录" : "填写"
         case .username: return "填账号"
         case .password: return "填密码"
         case .otpFill: return "填验证码"
@@ -170,13 +172,13 @@ private struct LoginCard:View {
             if allow {
                 Toggle("允许同一网站在 60 秒内确认下一步",isOn:$follow).font(.callout)
             }
-            Text("仅填写，不自动提交。请核对网址和账号。").font(.caption).foregroundStyle(.secondary)
+            Text(login ? "确认后将填写并登录。遇到验证码或分步登录时停下。" : "仅填写，不自动提交。请核对网址和账号。").font(.caption).foregroundStyle(.secondary)
         }.padding(16).frame(width:470).background(.regularMaterial)
     }
 }
 
 @MainActor private func presentLoginCard(_ item:Item,site:Site,slot:VaultSlot,mode:FillMode,
-                                         anchor:NSPoint,allow:Bool,count:Int) -> CardAction {
+                                         anchor:NSPoint,allow:Bool,count:Int,login:Bool) -> CardAction {
     let panel = NSPanel(contentRect:.zero,styleMask:[.titled,.fullSizeContentView],backing:.buffered,defer:false)
     panel.titleVisibility = .hidden
     panel.titlebarAppearsTransparent = true
@@ -184,7 +186,7 @@ private struct LoginCard:View {
     panel.level = .floating
     panel.sharingType = .none
     var result = CardAction.close
-    let view = NSHostingView(rootView:LoginCard(site:site,vault:slot.name,item:item,mode:mode,count:count,allow:allow) { selected in
+    let view = NSHostingView(rootView:LoginCard(site:site,vault:slot.name,item:item,mode:mode,login:login,count:count,allow:allow) { selected in
         result = selected
         NSApp.stopModal()
     })

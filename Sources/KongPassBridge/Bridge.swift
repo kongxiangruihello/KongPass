@@ -27,7 +27,7 @@ func readExact(_ count: Int) throws -> Data {
     }
     return d
 }
-func readSite() throws -> (Site,String,Bool) {
+func readSite() throws -> (Site,String,Bool,Bool) {
     let size = try readExact(4).withUnsafeBytes { Int($0.loadUnaligned(as:UInt32.self).littleEndian) }
     guard (1...2048).contains(size) else { throw Failure.invalid }
     let obj = try JSONDecoder().decode([String:String].self,from:readExact(size))
@@ -35,13 +35,13 @@ func readSite() throws -> (Site,String,Bool) {
     if let action = obj["action"] {
         if action == "username" || action == "password" || action == "otpFill" {
             guard let raw = obj["target"], let site = Site(raw), raw == site.origin else { throw Failure.invalid }
-            return (site,action,list)
+            return (site,action,list,false)
         }
         guard let task = WebAction(origin:obj["target"] ?? "",action:action) else { throw Failure.invalid }
-        return (task.site,action,false)
+        return (task.site,action,false,false)
     }
     guard let raw = obj["origin"], let site = Site(raw),raw == site.origin else { throw Failure.invalid }
-    return (site,"fill",list)
+    return (site,"fill",list,obj["submit"] == "confirm")
 }
 
 @MainActor final class ChoiceGate: NSObject {
@@ -68,7 +68,7 @@ private struct Step {
         return try Data(SHA256.hash(data:Disk.read(slot.file))) == digest
     }
 }
-@MainActor private func request(_ site: Site, mode:FillMode, showList:Bool, step:inout Step?) throws -> [String:String] {
+@MainActor private func request(_ site: Site, mode:FillMode, showList:Bool, login:Bool, step:inout Step?) throws -> [String:String] {
     let anchor = NSEvent.mouseLocation
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
@@ -106,7 +106,7 @@ private struct Step {
     let bytes = try Disk.read(path)
     let salt = try Box.getSalt(bytes)
     let ask = NSAlert()
-    ask.messageText = mode.title + " · " + slot.name
+    ask.messageText = (login ? "填写并登录" : mode.title) + " · " + slot.name
     ask.informativeText = site.origin + "\n请核对网址。主密码仅用于本机解锁。"
     let input = NSSecureTextField(frame:NSRect(x:0,y:0,width:340,height:28))
     input.placeholderString = "保险箱主密码"
@@ -133,10 +133,11 @@ private struct Step {
         return ["status":"empty"]
     }
     let allow = matches.contains { FillContinuation(site:site,mode:mode,item:$0,now:0) != nil }
-    guard let (selection,follow) = chooseAccount(matches,site:site,slot:slot,mode:mode,anchor:anchor,allow:allow,showList:showList),
+    guard let (selection,follow) = chooseAccount(matches,site:site,slot:slot,mode:mode,anchor:anchor,allow:allow,showList:showList,login:login),
           !Projection.active(), start.duration(to:.now) < .seconds(60), authorized(), !slot.archived,
           try Disk.read(path) == bytes, site.accepts(selection) else { throw Failure.invalid }
     var response = try mode.response(selection,site:site)
+    if login && mode == .fill { response["submit"] = "confirmed" }
     if follow, let grant = FillContinuation(site:site,mode:mode,item:selection,now:ProcessInfo.processInfo.systemUptime) {
         step = Step(policy:grant,slot:slot,item:selection,digest:Data(SHA256.hash(data:bytes)))
         response["continuation"] = grant.mode.rawValue
@@ -163,12 +164,12 @@ for name in ["com.apple.screenIsLocked","com.kongoffice.KongPass.lock"] {
 for name in [NSWorkspace.willSleepNotification,NSWorkspace.screensDidSleepNotification,NSWorkspace.sessionDidResignActiveNotification] {
     _ = NSWorkspace.shared.notificationCenter.addObserver(forName:name,object:nil,queue:.main,using:terminate)
 }
-let (site,action,showList) = try readSite()
+let (site,action,showList,login) = try readSite()
 var step:Step?
 let response: [String:String]
 if Projection.active() { response = ["status":"privacy"] }
 else if let mode = FillMode(rawValue:action) {
-    response = (try? request(site,mode:mode,showList:showList,step:&step)) ?? ["status":"locked"]
+    response = (try? request(site,mode:mode,showList:showList,login:login,step:&step)) ?? ["status":"locked"]
 } else {
     guard let task = WebAction(origin:site.origin,action:action) else { exit(1) }
     let link = try task.stage()
@@ -182,7 +183,7 @@ try send(response)
 guard let step, !Projection.active() else { return }
 DispatchQueue.global().asyncAfter(deadline:.now()+60) { exit(0) }
 let pending = Task.detached { try readSite() }
-guard let (target,action2,list) = try? await pending.value, !list else { return }
+guard let (target,action2,list,submit) = try? await pending.value, !list, !submit else { return }
 guard let mode = FillMode(rawValue:action2), try step.valid(target,mode) else { return }
 NSApp.activate(ignoringOtherApps:true)
 let confirm = NSAlert()

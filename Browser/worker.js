@@ -1,13 +1,14 @@
 importScripts('form.js');
 importScripts('site.js');
 const messages = {
+  manual:'已填写，请完成验证或手动登录', submitted:'已点击登录，请查看网站结果',
   expired:'验证码即将失效，请稍后重新点击', privacy:'投影隐私模式已开启，请先在 KongPass 退出', coded:'已填写动态验证码，请核对后自行提交',
   named:'已填写用户名，请自行继续。密码页请再次点击 KongPass', opened:'请在 KongPass 中确认操作', page:'请在当前 HTTPS 登录页重新点击', form:'请显示一个完整的同站登录表单，不支持内嵌框架或注册页',
   occupied:'目标输入框已有内容，请自行核对', mismatch:'用户名不匹配，请先清空网页用户名', locked:'未解锁或已取消', empty:'没有匹配该站点的登录账户',
   host:'请在 KongPass 设置中配置浏览器连接，或重新加载扩展', ok:'已填写，请核对后自行登录'
 };
 async function show(tabId, result) {
-  const ok = result === 'ok' || result === 'named' || result === 'coded';
+  const ok = result === 'submitted' || result === 'manual' || result === 'ok' || result === 'named' || result === 'coded';
   await chrome.action.setBadgeBackgroundColor({tabId,color:ok?'#087969':result==='opened'?'#346499':'#A74424'});
   await chrome.action.setBadgeText({tabId,text:ok?'✓':result==='opened'?'→':'!'});
   await chrome.action.setTitle({tabId,title:messages[result] || messages.host});
@@ -22,9 +23,10 @@ function endGrant(id) {
   clearTimeout(entry.timer);
   entry.port.disconnect();
 }
-async function nativeFill(tabId,origin,action,showList=false) {
+async function nativeFill(tabId,origin,action,showList=false,login=false) {
   const message=action==='fill'?{origin}:{target:origin,action};
   if(showList) message.picker='list';
+  if(login && action==='fill') message.submit='confirm';
   if(!chrome.runtime.connectNative) return chrome.runtime.sendNativeMessage('com.kongoffice.kongpass',message);
   const prev=grants.get(tabId);
   let port;
@@ -67,7 +69,7 @@ chrome.tabs?.onUpdated?.addListener((id,change)=>{
 chrome.permissions?.onRemoved?.addListener(()=>{for(const id of grants.keys()) endGrant(id);});
 
 const running = new Set();
-async function perform({action,tabId,href,doc,showList=false}) {
+async function perform({action,tabId,href,doc,showList=false,login=false}) {
   if (running.has(tabId)) return 'locked';
   running.add(tabId);
   let delivered=false;
@@ -87,11 +89,11 @@ async function perform({action,tabId,href,doc,showList=false}) {
       const result=await chrome.runtime.sendNativeMessage('com.kongoffice.kongpass',{action,target:origin});
       return result?.status==='privacy'?'privacy':result?.status==='opened'?'opened':'host';
     }
-    const [pre] = await chrome.scripting.executeScript({target,func:fillPage,args:[origin,token,null,action]});
+    const [pre] = await chrome.scripting.executeScript({target,func:fillPage,args:[origin,token,null,action,login]});
     if (pre?.result !== 'ready') return pre?.result || 'page';
     if (pre.documentId!==doc || !(await current())) return 'page';
     await chrome.action.setBadgeText({tabId,text:'…'});
-    const reply = await nativeFill(tabId,origin,action,showList);
+    const reply = await nativeFill(tabId,origin,action,showList,login);
     if (reply?.status !== 'ok') return reply?.status || 'host';
     const now = await chrome.tabs.get(tabId);
     if (!now.active || now.url !== tab.url || now.pendingUrl || reply.origin !== origin) return 'page';
@@ -100,8 +102,8 @@ async function perform({action,tabId,href,doc,showList=false}) {
     if (action === 'otpFill') reply.expires=Number(reply.expires);
     if (action === 'otpFill' && (Object.keys(reply).some(k=>!['origin','status','code','expires'].includes(k)) ||
         !/^(?:[0-9]{6}|[0-9]{8})$/.test(reply.code) || !Number.isSafeInteger(reply.expires))) return 'host';
-    const [out] = await chrome.scripting.executeScript({target,func:fillPage,args:[origin,token,reply,action]});
-    delivered=['named','ok','coded'].includes(out?.result);
+    const [out] = await chrome.scripting.executeScript({target,func:fillPage,args:[origin,token,reply,action,login && reply.submit==='confirmed']});
+    delivered=['named','ok','coded','manual','submitted'].includes(out?.result);
     return out?.result || 'page';
   } catch { return 'host'; }
   finally { if(!delivered) endGrant(tabId); running.delete(tabId); }
@@ -153,6 +155,7 @@ async function inlineRequest(msg,sender) {
   }
   if(msg.kind!=='choose'|| !['fill','username','password','otpFill','prepare','change'].includes(msg.mode)) return 'page';
   const result=await perform({action:msg.mode,tabId,href:sender.url,doc,
+    login:msg.mode==='fill' && msg.login===true,
     showList:msg.showList===true && ['fill','username','password'].includes(msg.mode)});
   await show(tabId,result).catch(()=>{});
   return result;

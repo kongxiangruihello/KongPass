@@ -89,7 +89,7 @@
       const title=document.createElement('strong');
       title.textContent=location.hostname;
       subtitle=document.createElement('span');
-      subtitle.textContent='KongPass · 在 Mac 上验证并选择账户';
+      subtitle.textContent=kind==='fill'?'KongPass · 确认后登录，遇验证码停下':'KongPass · 在 Mac 上验证并选择账户';
       info.append(title,subtitle);
       const control=(name,text)=>{
         const button=document.createElement('button');
@@ -143,8 +143,8 @@
         const status=text=>{ label.textContent=text; if(subtitle) subtitle.textContent=text; };
         status('请在 KongPass 中验证并选择账户');
         try {
-          const response=await send('choose',{showList:b===more,mode:({otp:'otpFill',register:'prepare',update:'change'})[kind]||kind});
-          if(['ok'].includes(response?.result) && input.form) filled=input.form;
+          const response=await send('choose',{login:kind==='fill' && (b===login || b===more),showList:b===more,mode:({otp:'otpFill',register:'prepare',update:'change'})[kind]||kind});
+          if(['ok','manual','submitted'].includes(response?.result) && input.form) filled=input.form;
           status(response?.text||'请重新打开 KongPass 扩展');
         } catch {status('请重新加载 KongPass 扩展');}
         if(token===serial) timeout=setTimeout(clear,3600);
@@ -241,7 +241,7 @@
   // A submit event does not prove acceptance. Record only the kind of reminder.
   document.addEventListener('submit',e=>{
     const form=e.target;
-    if(!e.isTrusted || !navigator.userActivation.hasBeenActive || form===filled ||
+    if(!e.isTrusted || !navigator.userActivation.hasBeenActive || form===filled || form===globalThis.kpSubmittingForm ||
        !(form instanceof HTMLFormElement) || new URL(e.submitter?.formAction && e.submitter.hasAttribute('formaction') ? e.submitter.formAction : form.action,location.href).origin!==location.origin) return;
     const passwords=Array.from(form.elements).filter(x=>x.type==='password' && !x.disabled);
     if(!passwords.length || passwords.every(x=>/one-time-code/i.test(x.autocomplete))) return;

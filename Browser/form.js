@@ -1,11 +1,11 @@
-// Runs in the top document's isolated world only. Never submit a form.
-function fillPage(origin, token, account, mode = "fill") {
+// Runs in the top document's isolated world. Only a confirmed two-field login may click once.
+function fillPage(origin, token, account, mode = "fill", login = false) {
   const previous = globalThis.kpPending;
   if (previous && mode !== "scan" && mode !== 'hint' && mode !== 'suggest') previous.cancel();
   if (window !== top || location.protocol !== 'https:' || location.origin !== origin ||
       document.visibilityState !== 'visible') return 'page';
-  function visible(el) {
-    if (!el || !el.isConnected || el.disabled || el.readOnly || el.closest('[inert],[hidden],[aria-hidden=true]')) return false;
+  function visible(el,button=false) {
+    if (!el || !el.isConnected || (!button && el.disabled) || el.readOnly || el.closest('[inert],[hidden],[aria-hidden=true]')) return false;
     const box = el.getBoundingClientRect();
     if (box.width < 12 || box.height < 10 || box.bottom <= 0 || box.right <= 0 ||
         box.left >= innerWidth || box.top >= innerHeight) return false;
@@ -13,10 +13,11 @@ function fillPage(origin, token, account, mode = "fill") {
       const style = getComputedStyle(p);
       if (style.display === 'none' || style.visibility !== 'visible' || Number(style.opacity) < 0.1) return false;
     }
-    return document.elementFromPoint(box.left+box.width/2,box.top+box.height/2) === el;
+    const hit=document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);
+    return hit===el || (button && el.contains(hit));
   }
   const fields = Array.from(document.querySelectorAll('input'));
-  const shown = fields.filter(visible);
+  const shown = fields.filter(el=>visible(el));
   const passwords = shown.filter(e=>e.type === 'password');
   // Use associated labels only. Never inspect input values to classify fields.
   const descriptors=e=>[e.placeholder,e.getAttribute?.('aria-label'),e.name,e.id,
@@ -116,17 +117,66 @@ function fillPage(origin, token, account, mode = "fill") {
     globalThis.kpPending = {token,...binding,href:location.href,started:performance.now(),cancel};
     return 'ready';
   }
-  if (!account) return arm({pass,user,form,kind});
+  // Identify the same login control before verification and after the page's input handlers.
+  function loginControl() {
+    if (!login || mode!=='fill' || !user || !pass || !form.isConnected ||
+        document.visibilityState!=='visible' || user.form!==form || pass.form!==form ||
+        !visible(user) || !visible(pass) || !sameSite(form.getAttribute('action')) ||
+        (form.target && form.target.toLowerCase()!=='_self') || document.querySelector('base[target]')) return null;
+    const controls=Array.from(form.elements);
+    if (controls.some(el=>el!==user && el!==pass && el.getClientRects().length &&
+        (el.matches('textarea,select') || (el.matches('input') &&
+        !['submit','button','reset','checkbox','radio','hidden'].includes(el.type))))) return null;
+    if (document.querySelector('input[autocomplete~="one-time-code" i],iframe[src*="captcha" i],iframe[src*="challenge" i],.g-recaptcha,.h-captcha,.cf-turnstile,[data-sitekey]')) return null;
+    const challenge=/验证码|安全码|校验码|图形码|动态码|短信码|二次验证|人机验证|拖动滑块|下一步|第[一二三123]步|分步登录|双重验证|扫码确认|captcha|verification\s*code|security\s*code|one.time.password|two.factor|\botp\b|\bnext\b|step\s*\d+\s*(of|\/)\s*\d+/i;
+    if (challenge.test(form.innerText || '') ||
+        Array.from(document.querySelectorAll('img,iframe,canvas,[id],[class]')).some(el=>
+          /captcha|turnstile|geetest|slider.verify|verify.code|verifycode|验证码/i.test(
+            [el.id,el.getAttribute('class'),el.getAttribute('alt'),el.getAttribute('src')].join(' ')) &&
+          el.getClientRects().length && getComputedStyle(el).visibility==='visible')) return null;
+    const actions=controls.filter(el=>el.matches('button,input') &&
+      ['submit','image','button'].includes(el.type) && visible(el,true));
+    const targets=actions.filter(el=>{
+      const label=(el.matches('input') ? el.value : el.innerText) || el.getAttribute('aria-label') || el.title || '';
+      return /^(?:登录|登陆|登入|立即登录|账号登录|统一登录|login|signin|signon)(?:[\/／]?(?:login|signin|signon|登录))?$/i.test(label.replace(/\s/g,''));
+    });
+    if (targets.length!==1 || actions.some(el=>el!==targets[0] && el.type!=='button')) return null;
+    const button=targets[0];
+    if ((account && (button.matches(':disabled') || button.getAttribute('aria-disabled')==='true')) ||
+        (button.formTarget && button.formTarget.toLowerCase()!=='_self') ||
+        !sameSite(button.getAttribute('formaction') || form.getAttribute('action')) ||
+        controls.some(el=>el.hasAttribute('formaction') && !sameSite(el.getAttribute('formaction')))) return null;
+    const method=(button.getAttribute('formmethod') ?? form.getAttribute('method') ?? 'get').toLowerCase();
+    if (method!=='post') return null;
+    return {button,action:new URL((button.getAttribute('formaction') ?? form.getAttribute('action')) || location.href,document.baseURI).href};
+  }
+  if (!account) return arm({pass,user,form,kind,control:loginControl()});
   if (!previous || previous.href !== location.href || performance.now()-previous.started >= 60000 || token !== previous.token || pass !== previous.pass || user !== previous.user ||
       form !== previous.form || account.origin !== origin || previous.kind !== kind || (firstStep ? !account.login : !account.password)) return 'page';
   if (user && user.value && user.value !== account.login) return 'mismatch';
   const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+  let alreadySubmitted=false;
+  const noteSubmit=()=>{alreadySubmitted=true;};
+  if(login) form.addEventListener('submit',noteSubmit,true);
   // Set both controls before dispatching events, which can cause page scripts to rebuild the form.
   if (user && account.login) set.call(user,account.login);
   if (pass) set.call(pass,account.password);
   for (const el of [user,pass]) if (el) {
     el.dispatchEvent(new Event('input',{bubbles:true}));
     el.dispatchEvent(new Event('change',{bubbles:true}));
+  }
+  if(login) {
+    form.removeEventListener('submit',noteSubmit,true);
+    if(alreadySubmitted) return 'submitted';
+    const current=loginControl();
+    if (!current || previous.control?.button!==current.button || previous.control.action!==current.action ||
+        location.href!==previous.href || !account.login || user.value!==account.login || pass.value!==account.password ||
+        form.matches(':invalid') || performance.now()-previous.started>=60000) return 'manual';
+    // Use the site's normal click and validation path. No retries or form.submit().
+    globalThis.kpSubmittingForm=form;
+    try { current.button.click(); }
+    finally { delete globalThis.kpSubmittingForm; }
+    return 'submitted';
   }
   return firstStep ? 'named' : 'ok';
 }

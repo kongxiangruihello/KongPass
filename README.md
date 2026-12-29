@@ -1,6 +1,14 @@
-# KongPass 4.8.0
+# KongPass 4.8.1
 
 macOS 15 及以上的本地密码保险箱。保险箱可离线使用。测试版仅使用模拟记录。请保留原有密码管理器及其备份。尚未完成独立安全审计，也未完成 Touch ID、睡眠和锁屏的实机验收。
+
+## 4.8.1 登录卡片支持确认后提交
+
+[下载 KongPass-4.8.1.zip](https://github.com/kongxiangruihello/KongPass/releases/download/v4.8.1/KongPass-4.8.1.zip) · [发布页及校验文件](https://github.com/kongxiangruihello/KongPass/releases/tag/v4.8.1)
+
+- 更新后打开「设置 → 浏览器与快捷键 → 配置并显示扩展文件夹」。在 Chrome 或 Edge 扩展管理页重新加载 KongPass，确认显示 4.4.1，再刷新登录页。
+- 点击卡片「登录」或「其他登录信息」，在 Mac 上验证并确认账户后，扩展会在同源 HTTPS 的单步 POST 表单上点击一次明确的登录按钮。网站决定登录结果。输入框旁的钥匙和扩展面板仍仅填写。
+- 检测到验证码、分步登录、提交目标改变或按钮不明确时，会停下供您手动继续。不会自动重试，也不会自动处理后续验证。旧版本机组件不会授权自动提交。
 
 ## 4.8.0 登录卡片、同步恢复与备份管理
 
