@@ -36,7 +36,7 @@ final class SyncPolicyTests:XCTestCase {
         for _ in 0..<12 {
             let plan = try session()
             _ = try plan.commit(box:box,local:local,choices:[:],journal:true)
-            plan.finishJournal()
+            try plan.finishJournal(box:box)
         }
         let entries = try archive.list(.history)
         XCTAssertEqual(entries.count,10)
@@ -108,8 +108,14 @@ final class SyncPolicyTests:XCTestCase {
         XCTAssertFalse(retry.allowsQuick(protected:[],automatic:false))
         XCTAssertEqual(try Disk.read(file(id)),expected)
         XCTAssertEqual(try Disk.read(local),original)
-        let (data,items) = try retry.commit(box:box,local:local,choices:[:],journal:true)
-        retry.finishJournal()
+        XCTAssertTrue(retry.sharedMatchesAttempt)
+        XCTAssertFalse(retry.localMatchesAttempt)
+        XCTAssertTrue(retry.reviewingRecovery)
+        XCTAssertEqual(SyncImpact(retry.merge.differences,choices:[:],reviewAll:true).pending,1)
+        XCTAssertThrowsError(try retry.commit(box:box,local:local,choices:[:],journal:true))
+        XCTAssertEqual(try Disk.read(local),original)
+        let (data,items) = try retry.commit(box:box,local:local,choices:[newItem.id:.remote],journal:true)
+        try retry.finishJournal(box:box)
         XCTAssertEqual(items.count,2)
         XCTAssertEqual(try Disk.read(local),data)
         XCTAssertEqual(try Disk.read(file(id)),data)
@@ -127,5 +133,61 @@ final class SyncPolicyTests:XCTestCase {
         try data.write(to:ticket)
         XCTAssertThrowsError(try session())
         XCTAssertEqual(try Disk.read(local),original)
+    }
+}
+
+extension SyncPolicyTests {
+    func testUnfinishedJournalBlocksAnOlderPreviewEvenWithoutFileChanges() throws {
+        let old = try session(), current = try session()
+        _ = try current.commit(box:box,local:local,choices:[:],journal:true)
+        XCTAssertTrue(FolderSession.interrupted(folder:folder,local:local,salt:box.salt))
+        XCTAssertThrowsError(try old.commit(box:box,local:local,choices:[:],journal:true))
+        XCTAssertThrowsError(try old.finishJournal(box:box))
+        XCTAssertTrue(try session().recovering)
+        try current.finishJournal(box:box)
+        XCTAssertFalse(FolderSession.interrupted(folder:folder,local:local,salt:box.salt))
+    }
+
+    func testRecoveryPreviewInvalidatedIfJournalRemoved() throws {
+        let initial = try session()
+        _ = try initial.commit(box:box,local:local,choices:[:],journal:true)
+        let pending = try session()
+        XCTAssertTrue(pending.sharedMatchesAttempt && pending.localMatchesAttempt)
+        try initial.finishJournal(box:box)
+        XCTAssertThrowsError(try pending.commit(box:box,local:local,choices:[:],journal:true))
+        XCTAssertEqual(try Disk.read(local),original)
+    }
+
+    func testRecoveryRequiresExplicitOneSidedDeletion() throws {
+        let first = try session()
+        _ = try first.commit(box:box,local:local,choices:[:],journal:true)
+        try box.seal([]).write(to:file(peer))
+        let review = try session()
+        XCTAssertFalse(review.allowsQuick(protected:[],automatic:true))
+        XCTAssertThrowsError(try review.commit(box:box,local:local,choices:[:],journal:true))
+        XCTAssertThrowsError(try review.commit(box:box,local:local,choices:[item.id:.both],journal:true))
+        XCTAssertEqual(try Disk.read(local),original)
+        let choices = [item.id:Decision.remote]
+        XCTAssertEqual(SyncImpact(review.merge.differences,choices:choices,reviewAll:true).removed,1)
+        let (_,items) = try review.commit(box:box,local:local,choices:choices,journal:true)
+        XCTAssertTrue(items.isEmpty)
+        XCTAssertThrowsError(try first.finishJournal(box:box))
+        try review.finishJournal(box:box)
+    }
+
+    func testInterruptedUnpairedPublicationDoesNotRequireInvisibleChoices() throws {
+        try FileManager.default.removeItem(at:file(peer))
+        func preview() throws -> FolderSession {
+            try FolderSession(folder:folder,device:id,expectedPeer:nil,connected:true,
+                              local:local,source:original,box:box,items:[item])
+        }
+        let first = try preview()
+        _ = try first.commit(box:box,local:local,choices:[:],journal:true)
+        let review = try preview()
+        XCTAssertTrue(review.recovering)
+        XCTAssertFalse(review.reviewingRecovery)
+        let (_,items) = try review.commit(box:box,local:local,choices:[:],journal:true)
+        XCTAssertEqual(items,[item])
+        try review.finishJournal(box:box)
     }
 }

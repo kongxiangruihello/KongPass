@@ -59,6 +59,12 @@ import VaultCore
             item.star = true
             return item
         }
+        for mode in [ColorScheme.light, .dark] {
+            let sync = NSHostingView(rootView:SyncView(s:store).environment(\.colorScheme,mode))
+            let recovery = NSHostingView(rootView:RecoveryView(s:store,done:{ _ in }).environment(\.colorScheme,mode))
+            precondition(sync.fittingSize.width > 0 && recovery.fittingSize.height > 0)
+            print("Recovery and sync panel sizing passed for \(mode)")
+        }
         var sample = Item.person()
         sample.name = "模拟成员"
         sample.info.fields[0].value = "example"

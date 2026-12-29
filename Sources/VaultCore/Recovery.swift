@@ -3,11 +3,12 @@ import CryptoKit
 import Darwin
 
 public struct Recovery {
-    public enum Area: String { case trash = "Trash", history = "History", automatic = "Automatic" }
+    public enum Area: String { case trash = "Trash", history = "History", automatic = "Automatic", pinned = "Pinned" }
     public struct Entry: Identifiable {
         public let id: URL
         public let date: Date
         public let area: Area
+        public let bytes: Int
     }
     private let root: URL
     private let box: Box
@@ -22,9 +23,9 @@ public struct Recovery {
         return dir
     }
     private func inspect(_ url: URL, _ area: Area) throws -> Entry {
-        let v = try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.creationDateKey])
-        guard v.isRegularFile == true, v.isSymbolicLink != true, let date = v.creationDate else { throw Failure.invalid }
-        return Entry(id:url,date:date,area:area)
+        let v = try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.creationDateKey,.fileSizeKey])
+        guard v.isRegularFile == true, v.isSymbolicLink != true, let date = v.creationDate, let size = v.fileSize else { throw Failure.invalid }
+        return Entry(id:url,date:date,area:area,bytes:size)
     }
     public func list(_ area: Area) throws -> [Entry] {
         let folder = try directory(area)
@@ -75,6 +76,29 @@ public struct Recovery {
         _ = try read(entry,matching:digest)
         guard unlink(entry.id.path) == 0 else { throw Failure.changed }
     }
+    /// Keep a verified, independent encrypted copy outside rolling history.
+    public func preserve(_ entry:Entry, matching digest:Data) throws -> Entry {
+        guard entry.area == .history else { throw Failure.invalid }
+        let data = try Disk.read(validate(entry))
+        guard Data(SHA256.hash(data:data)) == digest else { throw Failure.changed }
+        _ = try Health.verifiedItems(data,box:box)
+        let copy = try put(data,.pinned)
+        _ = try read(copy,matching:digest)
+        return copy
+    }
+
+    public func removePreserved(_ entry:Entry, matching digest:Data) throws {
+        guard entry.area == .pinned, !PendingSave.pending(root) else { throw Failure.invalid }
+        _ = try read(entry,matching:digest)
+        try expirePreserved(entry,digest:digest)
+    }
+
+    private func expirePreserved(_ entry:Entry,digest:Data) throws {
+        let path = try validate(entry)
+        guard Data(SHA256.hash(data:try Disk.read(path))) == digest,
+              unlink(path.path) == 0 else { throw Failure.changed }
+    }
+
     public func trim(keeping latest: Entry) throws {
         guard latest.area == .history else { throw Failure.invalid }
         _ = try validate(latest)

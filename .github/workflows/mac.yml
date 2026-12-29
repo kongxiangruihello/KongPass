@@ -50,7 +50,7 @@ jobs:
           path: dist/*
   publish:
     needs: [verify, browser]
-    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 4.7.0]')
+    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 4.8.0]')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -60,6 +60,6 @@ jobs:
           name: KongPass
       - run: |
           sha256sum -c SHA256SUMS
-          gh release create v4.7.0 KongPass-4.7.0.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 4.7.0 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。保险箱后台保存、历史副本与写后核对，改进大型保险箱响应。保存时锁定会隐藏记录，已接受的保存继续完成。浏览器扩展沿用 4.3.0。建议升级前导出加密备份。独立签名未配置，仍采用 GitHub 摘要校验。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
+          gh release create v4.8.0 KongPass-4.8.0.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 4.8.0 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。同步恢复中心、两端记录对照、备份空间用量与长期保留。已配对设备中断恢复时请逐项核对差异。浏览器扩展沿用 4.3.0。建议升级前导出加密备份。独立签名未配置，仍采用 GitHub 摘要校验。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
         env:
           GH_TOKEN: ${{ github.token }}

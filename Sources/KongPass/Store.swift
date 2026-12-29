@@ -504,6 +504,9 @@ import VaultCore
                 backupPlan = UserDefaults.standard.data(forKey:planKey(b)).flatMap { try? JSONDecoder().decode(BackupPlan.self,from:$0) }
                 box = b
                 if source != nil { configureChecks(monitor:false,automatic:false) }
+                if let c = connection, c.enabled, FolderSession.interrupted(folder:c.folder,local:local,salt:b.salt) {
+                    syncHint = "同步中断，请核对"
+                }
                 if PendingSave.pending(base) {
                     do {
                         switch try PendingSave.reconcile(base,current:bytes) {
@@ -705,11 +708,14 @@ import VaultCore
         checkingID = id
         checkingFolder = true
         let token = generation
+        let local = file
+        guard let salt = box?.salt else { checkingFolder = false; return }
         Task {
             defer { if checkingID == id { checkingFolder = false } }
             do {
                 let changed = try await Task.detached(priority:.utility) {
-                    try FolderSession.changed(folder:c.folder,device:c.device,peer:c.peer,source:snapshot,digest:c.digest,peerDigest:c.peerDigest)
+                    if FolderSession.interrupted(folder:c.folder,local:local,salt:salt) { return true }
+                    return try FolderSession.changed(folder:c.folder,device:c.device,peer:c.peer,source:snapshot,digest:c.digest,peerDigest:c.peerDigest)
                 }.value
                 guard token == generation, id == checkingID, self.snapshot == snapshot, canCheck else { return }
                 if !changed { syncHint = ""; return }
@@ -794,7 +800,10 @@ import VaultCore
         let diffs = plan.merge.differences
         next.record((plan.recovering ? "恢复" : mode) + " · 差异 \(diffs.count) 项，冲突 \(diffs.filter { $0.conflict }.count) 项")
         try remember(next,for:box)
-        plan.finishJournal()
+        do { try plan.finishJournal(box:box) }
+        catch {
+            if generation == token { syncHint = "同步记录未清理，请重新核对" }
+        }
         guard generation == token else { return }
         self.snapshot = outcome.0
         catalog = outcome.1

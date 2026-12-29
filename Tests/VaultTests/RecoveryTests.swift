@@ -64,3 +64,52 @@ final class RecoveryTests: XCTestCase {
         XCTAssertThrowsError(try a.read(e))
     }
 }
+
+extension RecoveryTests {
+    func testPreservedCopySurvivesRollingCleanup() throws {
+        let a = Recovery(root:root,box:box)
+        let item = Item()
+        let bytes = try box.seal([item])
+        let old = try a.checkpoint(bytes)
+        let hash = try a.read(old).1
+        let pinned = try a.preserve(old,matching:hash)
+        XCTAssertEqual(pinned.bytes,bytes.count)
+        for _ in 0..<12 {
+            let entry = try a.checkpoint(box.seal([]))
+            try a.trim(keeping:entry)
+        }
+        XCTAssertEqual(try a.list(.history).count,10)
+        XCTAssertEqual(try a.list(.pinned).count,1)
+        XCTAssertEqual(try a.read(pinned,matching:hash).0,[item])
+        XCTAssertThrowsError(try a.purge(pinned,matching:hash))
+        try a.removePreserved(pinned,matching:hash)
+        XCTAssertTrue(try a.list(.pinned).isEmpty)
+        XCTAssertEqual(try a.list(.history).count,10)
+    }
+
+    func testPreservationRejectsChangedOrWrongArea() throws {
+        let a = Recovery(root:root,box:box)
+        let original = try box.seal([Item()])
+        let old = try a.checkpoint(original)
+        let hash = try a.read(old).1
+        let copy = try a.preserve(old,matching:hash)
+        XCTAssertThrowsError(try a.removePreserved(old,matching:hash))
+        XCTAssertThrowsError(try a.preserve(copy,matching:hash))
+        try box.seal([]).write(to:copy.id)
+        XCTAssertThrowsError(try a.removePreserved(copy,matching:hash))
+        try box.seal([]).write(to:old.id)
+        XCTAssertThrowsError(try a.preserve(old,matching:hash))
+        XCTAssertEqual(try a.list(.pinned).count,1)
+    }
+
+    func testPendingSaveProtectsPreservedCopies() throws {
+        let a = Recovery(root:root,box:box)
+        let original = try box.seal([])
+        let old = try a.checkpoint(original)
+        let hash = try a.read(old).1
+        let copy = try a.preserve(old,matching:hash)
+        try PendingSave.begin(root:root,entry:old,snapshot:original)
+        XCTAssertThrowsError(try a.removePreserved(copy,matching:hash))
+        XCTAssertEqual(try Disk.read(copy.id),original)
+    }
+}

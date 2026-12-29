@@ -28,16 +28,18 @@ struct SyncView: View {
     @State private var conflictsOnly = false
     @State private var unresolvedOnly = false
     @State private var checkedAt:Date?
-    private var impact:SyncImpact { SyncImpact(changes,choices:choices) }
+    private var recovery:Bool { plan?.reviewingRecovery == true }
+    private var impact:SyncImpact { SyncImpact(changes,choices:choices,reviewAll:recovery) }
+    private var required:Int { recovery ? changes.count : changes.filter { $0.conflict }.count }
     private var visible:[Difference] {
-        if unresolvedOnly { return changes.filter { $0.conflict && choices[$0.id] == nil } }
+        if unresolvedOnly { return changes.filter { (recovery || $0.conflict) && choices[$0.id] == nil } }
         return conflictsOnly ? changes.filter { $0.conflict } : changes
     }
     @State private var confirming = false
     @State private var success = false
     var previous: Connection? { s.connection }
     var changes: [Difference] { plan?.merge.differences ?? [] }
-    var unresolved: Int { changes.filter { $0.conflict && choices[$0.id] == nil }.count }
+    var unresolved: Int { impact.pending }
     func selectFolder() {
         let picker = NSOpenPanel()
         picker.canChooseDirectories = true
@@ -67,7 +69,7 @@ struct SyncView: View {
                     notice = "两份同步文件自上次核对后未变化。"
                 } else if quick && !s.reviewUnavailable && result.allowsQuick(protected:s.review.important,automatic:false) {
                     try await s.commitSync(result,choices:[:],mode:"一键")
-                    notice = "本机已同步，请等待云盘完成传输。"
+                    notice = s.syncHint.isEmpty ? "本机已同步，请等待云盘完成传输。" : s.syncHint
                     success = true
                 } else {
                     checkedAt = Date()
@@ -80,7 +82,7 @@ struct SyncView: View {
         }
     }
     func commit() {
-        guard let plan else { return }
+        guard let plan, unresolved == 0, !working else { return }
         if s.reviewUnavailable { notice = s.removalWarning; return }
         if let resolved = try? plan.merge.resolve(choices), !s.review.permits(s.items,replacingWith:resolved) {
             notice = s.removalWarning
@@ -90,7 +92,7 @@ struct SyncView: View {
         Task {
             do {
                 try await s.commitSync(plan,choices:choices)
-                notice = "本机与同步文件已写入并核对。请等待云盘传输完成，再到另一台 Mac 手动同步。"
+                notice = s.syncHint.isEmpty ? "本机与同步文件已写入并核对。请等待云盘传输完成，再到另一台 Mac 手动同步。" : s.syncHint
                 success = true
             } catch { notice = (error as? SyncIssue)?.errorDescription ?? "请检查容量和文件权限后重新预览。" }
             self.plan = nil
@@ -103,7 +105,7 @@ struct SyncView: View {
             HStack {
                 Image(systemName:"arrow.triangle.2.circlepath.circle.fill").font(.largeTitle).foregroundStyle(Ink.jade)
                 VStack(alignment:.leading) {
-                    Text("两台 Mac · 文件夹同步").font(Ink.heading)
+                    Text(plan?.recovering == true ? "同步恢复中心" : "两台 Mac · 文件夹同步").font(Ink.heading)
                     if let previous, previous.enabled {
                         Text("上次本机同步：" + previous.date.formatted()).foregroundStyle(.secondary)
                     } else { Text("默认关闭 · 确认后才写入文件夹").foregroundStyle(.secondary) }
@@ -131,29 +133,29 @@ struct SyncView: View {
             if let plan {
                 SyncStatus(plan:plan,stamp:checkedAt)
                 if plan.recovering {
-                    Text("发现上次写入中断。已核对本机发布文件，重新比较本机与另一台当前内容。单边项目默认保留，可能包含此前删除的记录。请逐条核对删除和冲突后再提交。").foregroundStyle(.orange)
+                    InterruptedStatus(plan:plan)
                 }
                 Text(plan.initial ? "首次发布：完整加密库将写入所选文件夹。" : plan.peer == nil ? "尚未收到另一台 Mac 的文件。仅更新本机的加密副本。" : "差异共 \(changes.count) 项，待决定 \(unresolved) 项。可逐项更改取舍。")
                     .font(.headline)
                 if !changes.isEmpty && plan.peer != nil {
                     HStack {
-                        let count = changes.filter { $0.conflict }.count
+                        let count = required
                         if count > 0 {
                             Toggle("仅冲突",isOn:$conflictsOnly).disabled(unresolvedOnly)
                             Toggle("仅待决定",isOn:$unresolvedOnly)
-                            Button("重置取舍") { choices = [:] }.disabled(working || choices.isEmpty)
+
                             ProgressView(value:Double(count-unresolved),total:Double(count)).frame(width:112)
                             Text("已处理 \(count-unresolved) / \(count)").monospacedDigit()
                         }
                         Spacer()
-                        Text("确认时应用全部差异").font(.caption).foregroundStyle(.secondary)
+                        Button("重置取舍") { choices = [:] }.disabled(working || choices.isEmpty)
                     }
-                    SyncSummary(differences:changes)
+                    if !recovery { SyncSummary(differences:changes) }
                     Text(impact.summary).font(.caption).foregroundStyle(impact.removed + impact.outgoingDeletes > 0 ? Color.orange : Ink.type)
-                    if unresolvedOnly && unresolved == 0 { Text("冲突已处理，可取消筛选核对全部选择。").font(.caption) }
+                    if unresolvedOnly && unresolved == 0 { Text("待决定项已处理，可取消筛选核对全部选择。").font(.caption) }
                     List(visible) { diff in
-                        SyncRow(diff:diff,choices:$choices)
-                    }.frame(minHeight:120,idealHeight:180,maxHeight:215).disabled(working)
+                        SyncRow(diff:diff,choices:$choices,recovery:recovery)
+                    }.frame(minHeight:135,idealHeight:203,maxHeight:230).disabled(working)
                 } else {
                     Text(plan.peer == nil ? "共 \(s.items.count) 个项目，包含附件和密码历史。请在第二台 Mac 的锁定页选择「从加密备份恢复」。" : "两台 Mac 的项目内容相同，可确认并更新同步记录。")
                 }
@@ -181,9 +183,15 @@ struct SyncView: View {
                 }
             }
         }
-        .padding(18).frame(width:710).frame(maxHeight:660).background(Ink.page).tint(Ink.jade)
+        .padding(18).frame(width:780).frame(maxHeight:680).background(Ink.page).tint(Ink.jade)
         .interactiveDismissDisabled(working)
-        .onAppear { if let previous, previous.enabled { folder = previous.folder } }
+        .onAppear {
+            guard let previous, previous.enabled else { return }
+            folder = previous.folder
+            if let box = s.box, FolderSession.interrupted(folder:previous.folder,local:s.file,salt:box.salt) {
+                preview()
+            }
+        }
         .alert("写入加密同步文件？",isPresented:$confirming) {
             Button("取消",role:.cancel) {}
             Button("同步",action:commit)
@@ -214,6 +222,9 @@ private struct SyncStatus:View {
 private struct SyncRow: View {
     let diff: Difference
     @Binding var choices: [UUID:Decision]
+    let recovery:Bool
+    @State private var compare = false
+    private var explicit:Bool { recovery || diff.conflict }
     func label(_ i: Item?) -> String {
         guard let i else { return "无此项" }
         return i.login.isEmpty ? i.name : i.name + " · " + i.login
@@ -221,7 +232,7 @@ private struct SyncRow: View {
     var body: some View {
         HStack {
             VStack(alignment:.leading,spacing:3) {
-                if diff.conflict {
+                if explicit {
                     Label(choices[diff.id] == nil ? "待选择" : "已选择",systemImage:choices[diff.id] == nil ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                         .foregroundStyle(choices[diff.id] == nil ? Color.orange : Color.teal).font(.headline)
                 } else { Text(diff.summary).font(.headline) }
@@ -233,13 +244,16 @@ private struct SyncRow: View {
                 if let a = diff.local, let b = diff.remote {
                     Text("差异 · " + VersionDiff.fields(a,b)).font(.caption).foregroundStyle(.secondary).lineLimit(3)
                 } else {
-                    Text(diff.addsItem ? "单边新增" : "删除与保留").font(.caption).foregroundStyle(diff.addsItem ? Ink.jade : Color.orange)
+                    Text(recovery ? "单边记录 · 请核对是否曾删除" : diff.addsItem ? "单边新增" : "删除与保留").font(.caption).foregroundStyle(diff.addsItem ? Ink.jade : Color.orange)
                 }
             }.lineLimit(1)
             Spacer()
-            Picker("保留",selection:Binding<Decision?>(get:{ choices[diff.id] ?? (diff.conflict ? nil : diff.suggestion) },
+            Button("对照") { compare = true }
+                .buttonStyle(.borderless)
+                .popover(isPresented:$compare) { SyncComparison(diff:diff) }
+            Picker("保留",selection:Binding<Decision?>(get:{ choices[diff.id] ?? (explicit ? nil : diff.suggestion) },
                 set:{ choices[diff.id] = $0 })) {
-                if diff.conflict { Text("请选择").tag(nil as Decision?) }
+                if explicit { Text("请选择").tag(nil as Decision?) }
                 Text(diff.local == nil ? "按本机删除" : "本机").tag(Optional(Decision.local))
                 Text(diff.remote == nil ? "按另一台删除" : "另一台").tag(Optional(Decision.remote))
                 if diff.local != nil && diff.remote != nil { Text("两版都留").tag(Optional(Decision.both)) }
@@ -301,5 +315,55 @@ private struct SyncSummary:View {
             Text("删除 \(removals)").foregroundStyle(removals > 0 ? Color.orange : Color.secondary)
             Text("冲突 \(conflicts)").foregroundStyle(conflicts > 0 ? Color.orange : Color.secondary)
         }.monospacedDigit().font(.callout.weight(.medium))
+    }
+}
+
+private struct InterruptedStatus:View {
+    let plan:FolderSession
+    var body:some View {
+        VStack(alignment:.leading,spacing:5) {
+            Label("检测到上次同步中断 · 已暂停自动合并",systemImage:"exclamationmark.triangle.fill")
+                .foregroundStyle(.orange).font(.headline)
+            HStack(spacing:22) {
+                Text(plan.localMatchesAttempt ? "本机库与上次目标一致" : "本机库与上次目标不同")
+                Text(plan.sharedMatchesAttempt ? "共享目录已写入上次目标" : "共享目录仍为写入前状态")
+            }.font(.callout)
+            Text(plan.peer == nil ? "尚未配对。请核对原同步目录后再提交。" :
+                 "单边记录可能曾被删除。逐项选择保留或删除后再确认。需要找回旧版本时，关闭本页并打开「备份与恢复」。")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+        }.padding(10).frame(maxWidth:.infinity,alignment:.leading).paperPanel(10)
+    }
+}
+
+private struct SyncComparison:View {
+    let diff:Difference
+    private func line(_ title:String,_ field:(Item)->String) -> some View {
+        GridRow {
+            Text(title).foregroundStyle(.secondary)
+            Text(verbatim:diff.local.map(field) ?? "无此项").frame(width:162,alignment:.leading)
+            Text(verbatim:diff.remote.map(field) ?? "无此项").frame(width:162,alignment:.leading)
+        }.lineLimit(2)
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:12) {
+            Text("两台 Mac 的记录对照").font(Ink.heading)
+            Grid(alignment:.leading,horizontalSpacing:14,verticalSpacing:9) {
+                GridRow { Text("项目"); Text("本机"); Text("另一台") }.font(.headline)
+                line("名称") { $0.name }
+                line("用户名") { $0.login.isEmpty ? "未填写" : $0.login }
+                line("分类") { $0.category }
+                line("修改时间") { $0.info.modifiedAt?.formatted() ?? "未记录" }
+                line("附件") { String($0.info.files?.count ?? 0) + " 个" }
+                line("自定义字段") { String($0.info.fields.count) + " 个" }
+                line("密码历史") { String($0.info.history?.count ?? 0) + " 条" }
+            }
+            Divider()
+            if let a = diff.local, let b = diff.remote {
+                Text("差异字段 · " + VersionDiff.fields(a,b)).foregroundStyle(Ink.jade)
+            } else {
+                Text("选择没有此项的一方将删除记录。").foregroundStyle(.orange)
+            }
+            Text("密码、验证码密钥、备注及自定义字段值不在对照中显示。").font(.caption).foregroundStyle(.secondary)
+        }.padding(18).frame(width:480)
     }
 }

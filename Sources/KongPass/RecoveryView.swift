@@ -17,6 +17,44 @@ struct RecoveryView: View {
     @State private var replacing = false
     @State private var single = false
     @State private var settings = false
+    @State private var storage = false
+    @State private var managing = false
+    @State private var removePin = false
+    @State private var pinnedSelection:URL?
+    private var areaHelp:String {
+        switch area {
+        case .trash: return "回收站仅保存在本机。清除项目不会删除历史版本、导出备份或另一台 Mac 的副本。"
+        case .automatic: return "当前备份目录中的自动备份。选择版本后验证并与本机库比较。"
+        case .history: return "保留最近 10 次保存前的版本。选择「长期保留」另存一份独立加密副本。"
+        case .pinned: return "本机长期副本按保留时间排列，不参与滚动清理。改密后旧副本仍需原主密码。"
+        }
+    }
+
+    private func manage(_ removing:Bool) {
+        s.tick()
+        guard !managing, !s.busy, !s.syncing, !s.updating, let archive = s.recovery,
+              let entry, entry.area == (removing ? .pinned : .history), let fingerprint else { return }
+        let token = s.generation
+        managing = true
+        problem = ""
+        Task {
+            defer { managing = false }
+            do {
+                let result = try await Task.detached(priority:.utility) { () throws -> URL? in
+                    if removing {
+                        try archive.removePreserved(entry,matching:fingerprint)
+                        return nil
+                    }
+                    return try archive.preserve(entry,matching:fingerprint).id
+                }.value
+                guard token == s.generation else { return }
+                if let result { pinnedSelection = result; area = .pinned }
+                else { reload() }
+            } catch {
+                if token == s.generation { problem = "操作未完成，请重新核对所选文件、目录权限与剩余空间。" }
+            }
+        }
+    }
     @State private var changes: VersionDiff?
     @State private var loading = false
     @State private var request = UUID()
@@ -35,6 +73,10 @@ struct RecoveryView: View {
         query = ""; changedOnly = false
         do { entries = try s.archive(area)?.list(area) ?? [] }
         catch { entries = []; problem = "无法读取本机备份目录。" }
+        if area == .pinned, let id = pinnedSelection {
+            pinnedSelection = nil
+            selection = id
+        }
     }
     private func preview() {
         records = []; target = nil; fingerprint = nil; problem = ""
@@ -95,7 +137,11 @@ struct RecoveryView: View {
                         Image(systemName:selection == e.id ? "circle.inset.filled" : "circle").foregroundStyle(.teal)
                         VStack(alignment:.leading) {
                             Text(e.date,format:.dateTime.year().month().day()).font(.headline)
-                            Text(e.date,format:.dateTime.hour().minute().second()).monospacedDigit()
+                            HStack {
+                                Text(e.date,format:.dateTime.hour().minute().second()).monospacedDigit()
+                                Text(ByteCountFormatter.string(fromByteCount:Int64(e.bytes),countStyle:.file))
+                                    .foregroundStyle(.secondary)
+                            }.font(.caption)
                         }
                     }.padding(.vertical,3).tag(e.id)
                 }.overlay {
@@ -122,14 +168,16 @@ struct RecoveryView: View {
             HStack {
                 DeskTitle(title:"备份与恢复",symbol:"clock.arrow.circlepath")
                 Spacer()
+                Button("空间用量…") { storage = true }
                 Button("自动备份设置…") { settings = true }
                 Picker("查看",selection:$area) {
                     Text("回收站").tag(Recovery.Area.trash)
                     Text("历史版本").tag(Recovery.Area.history)
+                    Text("长期保留").tag(Recovery.Area.pinned)
                     Text("自动备份").tag(Recovery.Area.automatic)
-                }.labelsHidden().pickerStyle(.segmented).frame(width:280)
+                }.labelsHidden().pickerStyle(.segmented).frame(width:340)
             }
-            Text(area == .trash ? "回收站仅保存在本机。清除项目不会删除历史版本、导出备份或另一台 Mac 上的副本。" : area == .automatic ? "所选目录中的自动备份，按时间倒序。选择版本后验证并与当前库比较。" : "保留最近 10 次保存前的加密版本。恢复只改动本机，下次同步前请核对差异。")
+            Text(areaHelp)
                 .foregroundStyle(.secondary)
             HStack {
                 TextField("搜索备份中的名称或用户名",text:$query).textFieldStyle(.roundedBorder).frame(width:248)
@@ -151,12 +199,24 @@ struct RecoveryView: View {
                     Button("批量恢复…") { multiple = true }.disabled(entries.isEmpty)
                     Button("永久清除此项…",role:.destructive) { deleting = true }.disabled(fingerprint == nil)
                 } else {
+                    if area == .history {
+                        Button("长期保留") { manage(false) }.disabled(fingerprint == nil)
+                    } else if area == .pinned {
+                        Button("删除副本…",role:.destructive) { removePin = true }.disabled(fingerprint == nil)
+                    }
                     Button("替换当前项…") { single = true }.disabled(target.map { changes?.changed.contains($0) != true } ?? true)
                     Button("恢复整个版本…") { replacing = true }.disabled(fingerprint == nil)
                 }
                 Button(area == .trash ? "恢复选中项目" : "另存选中项") { s.performEdit { await apply() } }.buttonStyle(.borderedProminent).disabled(target == nil)
             }
-        }.padding(24).frame(width:790,height:510).background(Ink.page).savingVault(s.saving).tint(Ink.jade)
+        }.padding(24).frame(width:830,height:535).background(Ink.page).savingVault(s.saving).tint(Ink.jade)
+        .disabled(managing).interactiveDismissDisabled(managing || s.saving)
+        .overlay { if managing { ProgressView("正在核对副本…").padding().background(.regularMaterial) } }
+        .sheet(isPresented:$storage,onDismiss:{ reload() }) { BackupSpace(s:s,area:$area) }
+        .alert("永久删除所选长期副本？",isPresented:$removePin) {
+            Button("取消",role:.cancel) {}
+            Button("删除副本",role:.destructive) { manage(true) }
+        } message: { Text("只删除所选长期副本。本机库、滚动历史和自动备份保持不变。此操作不可撤销。") }
         .sheet(isPresented:$settings,onDismiss:{ reload() }) { BackupControls(s:s) }
         .onChange(of:query) { target = nil }
         .onChange(of:changedOnly) { target = nil }
@@ -179,3 +239,82 @@ struct RecoveryView: View {
     }
 }
 
+
+private struct BackupSpace:View {
+    @ObservedObject var s:Store
+    @Binding var area:Recovery.Area
+    @Environment(\.dismiss) private var dismiss
+    @State private var rows:[Usage] = []
+    @State private var scanning = false
+    @State private var stamp:Date?
+    private struct Usage:Identifiable {
+        let area:Recovery.Area
+        let count:Int
+        let size:Int64
+        let note:String?
+        var id:String { area.rawValue }
+        var title:String {
+            switch area {
+            case .automatic: return "自动备份"
+            case .pinned: return "长期保留"
+            case .history: return "历史版本"
+            case .trash: return "回收站"
+            }
+        }
+    }
+    private func scan() async {
+        guard !scanning, let local = s.recovery else { return }
+        let token = s.generation
+        let automatic = s.archive(.automatic)
+        let configured = s.backupPlan != nil
+        scanning = true
+        defer { scanning = false }
+        let result = await Task.detached(priority:.utility) {
+            [Recovery.Area.history,.pinned,.trash,.automatic].map { kind -> Usage in
+                guard let archive = kind == .automatic ? automatic : local else {
+                    return Usage(area:kind,count:0,size:0,note:configured ? "目录不可用" : "未配置")
+                }
+                do {
+                    let entries = try archive.list(kind)
+                    return Usage(area:kind,count:entries.count,size:entries.reduce(Int64(0)) { $0 + Int64($1.bytes) },note:nil)
+                } catch { return Usage(area:kind,count:0,size:0,note:"无法读取") }
+            }
+        }.value
+        guard token == s.generation, !Task.isCancelled else { return }
+        rows = result
+        stamp = Date()
+    }
+    var body:some View {
+        let total = rows.reduce(Int64(0)) { $0 + $1.size }
+        VStack(alignment:.leading,spacing:16) {
+            DeskTitle(title:"备份空间用量",symbol:"externaldrive.fill")
+            HStack {
+                Text(ByteCountFormatter.string(fromByteCount:total,countStyle:.file))
+                    .font(.largeTitle.bold()).foregroundStyle(Ink.jade)
+                Text("已统计 · " + String(rows.reduce(0) { $0 + $1.count }) + " 个文件").foregroundStyle(.secondary)
+                Spacer()
+                if scanning { ProgressView().controlSize(.small) }
+            }
+            ForEach(rows) { row in
+                VStack(alignment:.leading,spacing:6) {
+                    HStack {
+                        Text(row.title).font(.headline).frame(width:90,alignment:.leading)
+                        Text(row.note ?? String(row.count) + " 个文件")
+                        Spacer()
+                        Text(row.note == nil ? ByteCountFormatter.string(fromByteCount:row.size,countStyle:.file) : "—")
+                        Button("查看") { area = row.area; dismiss() }.disabled(row.note != nil)
+                    }
+                    ProgressView(value:Double(row.size),total:Double(max(1,total))).tint(Ink.jade)
+                }
+            }
+            Text("仅统计当前库可识别的副本文件大小，不含手动导出、旧密码副本和同步目录。云盘文件大小可能与本机占用不同。")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            HStack {
+                if let stamp { Text(stamp.formatted()).font(.caption) }
+                Spacer()
+                Button("刷新") { Task { await scan() } }.disabled(scanning)
+                Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+        }.padding(22).frame(width:500).background(Ink.page).task { await scan() }
+    }
+}

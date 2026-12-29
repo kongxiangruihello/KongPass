@@ -44,7 +44,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>KongPass.icns</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>30</string>
+<key>CFBundleVersion</key><string>31</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>
