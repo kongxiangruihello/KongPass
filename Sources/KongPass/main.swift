@@ -226,7 +226,7 @@ struct Gate: View {
                 }.buttonStyle(.link)
             }
             if s.busy { ProgressView().controlSize(.small) }
-            Text("4.9.1 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("4.9.2 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:316).padding(26)
                 .paperPanel(20)
                 .shadow(color:.black.opacity(0.07),radius:18,y:8)
@@ -388,7 +388,7 @@ struct LibraryView: View {
                             .foregroundStyle(s.syncHint.isEmpty ? Ink.type : Ink.brass)
                     }.disabled(s.syncing)
                     SettingsLink { Label("偏好设置", systemImage:"gearshape") }
-                    Text("闲置 \(Privacy.timeout(minutes)) 分钟自动锁定").font(.caption).foregroundStyle(.secondary)
+                    Text(minutes == Privacy.never ? "闲置自动锁定已关闭" : "闲置 \(Privacy.idleLabel(minutes))自动锁定").font(.caption).foregroundStyle(.secondary)
                 }.buttonStyle(.plain).font(.callout).padding(13)
                     .frame(maxWidth:.infinity,alignment:.leading)
                     .background(Ink.paper).overlay(alignment:.top) { Divider() }

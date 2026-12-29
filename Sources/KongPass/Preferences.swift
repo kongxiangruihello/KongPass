@@ -139,8 +139,17 @@ struct Preferences: View {
         Section {
             LabeledContent("锁屏、睡眠或切换用户时锁定") { Label("始终开启",systemImage:"checkmark.shield.fill").foregroundStyle(Ink.jade) }
             Toggle("隐藏 KongPass 时锁定",isOn:$lockWhenHidden).toggleStyle(.checkbox)
-            Picker("应用闲置后锁定",selection:$minutes) {
-                ForEach(Privacy.minutes,id:\.self) { n in Text(n == 60 ? "1 小时" : "\(n) 分钟").tag(n) }
+            Picker("应用闲置后自动锁定",selection:Binding(
+                get:{ Privacy.timeout(minutes) },
+                set:{ minutes = $0 }
+            )) {
+                ForEach(Privacy.options(current:minutes),id:\.self) { n in
+                    Text(Privacy.idleLabel(n)).tag(n)
+                }
+            }.pickerStyle(.menu)
+            if minutes == Privacy.never {
+                Label("闲置时保险箱将保持解锁。离开前请按 ⌘L 锁定。",systemImage:"exclamationmark.triangle")
+                    .font(.callout).foregroundStyle(.orange)
             }
             Picker("复制后清除剪贴板",selection:$seconds) {
                 ForEach(Privacy.seconds,id:\.self) { n in Text("\(n) 秒").tag(n) }

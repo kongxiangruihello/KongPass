@@ -63,8 +63,21 @@ final class DeviceRuleTests:XCTestCase {
         XCTAssertThrowsError(try DeviceRule.set(65,salt:salt,in:dir,lastMaster:nil))
         XCTAssertEqual(DeviceRule.read(salt,in:dir).days,-1)
     }
+    func testIdleMenuAndLegacyChoice() {
+        XCTAssertEqual(Privacy.minutes.map(Privacy.idleLabel),["1 分钟","2 分钟","5 分钟","10 分钟","15 分钟","30 分钟","1 小时","4 小时","8 小时","从不"])
+        XCTAssertEqual(Privacy.options(current:3),[1,2,3,5,10,15,30,60,240,480,Privacy.never])
+        XCTAssertEqual(Privacy.options(current:2),Privacy.minutes)
+        XCTAssertEqual(Privacy.idleLabel(0),"5 分钟")
+        XCTAssertEqual(Privacy.timeout(-2),5)
+    }
+    func testNoIdleLockAndDefaultFallback() {
+        XCTAssertFalse(Privacy.expired(last:0,now:86400*365,minutes:Privacy.never))
+        XCTAssertTrue(Privacy.expired(last:10,now:9,minutes:Privacy.never))
+        XCTAssertTrue(Privacy.expired(last:0,now:300,minutes:0))
+        XCTAssertFalse(Privacy.expired(last:0,now:299,minutes:0))
+    }
     func testExtendedIdle() {
-        for n in [30,60] {
+        for n in [1,2,3,5,10,15,30,60,240,480] {
             XCTAssertFalse(Privacy.expired(last:0,now:Double(n*60-1),minutes:n))
             XCTAssertTrue(Privacy.expired(last:0,now:Double(n*60),minutes:n))
         }

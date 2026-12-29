@@ -1,6 +1,14 @@
-# KongPass 4.9.1
+# KongPass 4.9.2
 
 macOS 15 及以上的本地密码保险箱。保险箱可离线使用。测试版仅使用模拟记录。请保留原有密码管理器及其备份。尚未完成独立安全审计，也未完成 Touch ID、睡眠和锁屏的实机验收。
+
+## 4.9.2 自动锁定下拉菜单
+
+[下载 KongPass-4.9.2.zip](https://github.com/kongxiangruihello/KongPass/releases/download/v4.9.2/KongPass-4.9.2.zip) · [发布和校验](https://github.com/kongxiangruihello/KongPass/releases/tag/v4.9.2)
+
+在「设置 → 安全 → 自动锁定」选择应用闲置时长。可选 1、2、5、10、15、30 分钟，1、4、8 小时或从不。默认仍为 5 分钟，旧版已选的 3 分钟会保留到您更换选项为止。
+
+「从不」只关闭闲置计时锁定。锁屏、睡眠、切换用户、手动锁定与剪贴板清除不受影响。重新选择安全预设会应用预设的闲置时长。浏览器扩展无需更新。
 
 ## 4.9.1 登录确认与安全设置
 

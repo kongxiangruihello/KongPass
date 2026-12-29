@@ -252,11 +252,26 @@ public struct Catalog {
 }
 
 public enum Privacy {
-    public static let minutes = [1,3,5,10,15,30,60]
+    // Zero is returned for a missing defaults key and must keep the 5-minute fallback.
+    public static let never = -1
+    public static let minutes = [1,2,5,10,15,30,60,240,480,never]
+    public static func options(current:Int) -> [Int] {
+        guard current == 3 else { return minutes }
+        var values = minutes
+        values.insert(3,at:2)
+        return values
+    }
+    public static func idleLabel(_ value:Int) -> String {
+        let n = timeout(value)
+        if n == never { return "从不" }
+        return n >= 60 ? "\(n / 60) 小时" : "\(n) 分钟"
+    }
     public static let seconds = [10,15,30,60]
-    public static func timeout(_ n: Int) -> Int { minutes.contains(n) ? n : 5 }
+    public static func timeout(_ n: Int) -> Int { (n == 3 || minutes.contains(n)) ? n : 5 }
     public static func lifetime(_ n: Int) -> Int { seconds.contains(n) ? n : 30 }
     public static func expired(last: TimeInterval, now: TimeInterval, minutes: Int) -> Bool {
-        now < last || now - last >= Double(timeout(minutes)*60)
+        if now < last { return true }
+        let interval = timeout(minutes)
+        return interval != never && now - last >= Double(interval*60)
     }
 }
