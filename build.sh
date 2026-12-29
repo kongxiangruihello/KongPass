@@ -8,7 +8,15 @@ swift test
 app=".build/product/KongPass.app"
 bin="$app/Contents/MacOS/KongPass"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" .build/KongPass.iconset dist
-swift release/Icon.swift
+for size in 16 32 128 256 512; do
+    for scale in 1 2; do
+        suffix=""
+        if [[ "$scale" == 2 ]]; then suffix="@2x"; fi
+        pixels=$((size * scale))
+        sips -z "$pixels" "$pixels" release/KongPass.png \
+            --out ".build/KongPass.iconset/icon_${size}x${size}${suffix}.png" >/dev/null
+    done
+done
 iconutil -c icns .build/KongPass.iconset -o "$app/Contents/Resources/KongPass.icns"
 helper="$app/Contents/Helpers/KongPassBridge"
 mkdir -p "$app/Contents/Helpers" "$app/Contents/Resources/Browser"
@@ -36,7 +44,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>KongPass.icns</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>27</string>
+<key>CFBundleVersion</key><string>28</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>

@@ -1,6 +1,12 @@
-# KongPass 4.5.1
+# KongPass 4.5.2
 
 macOS 15 及以上的本地密码保险箱。保险箱可离线使用。测试版仅使用模拟记录。请保留原有密码管理器及其备份。尚未完成独立安全审计，也未完成 Touch ID、睡眠和锁屏的实机验收。
+
+## 4.5.2 深蓝金盾图标
+
+[下载 KongPass-4.5.2.zip](https://github.com/kongxiangruihello/KongPass/releases/download/v4.5.2/KongPass-4.5.2.zip) · [发布页及校验文件](https://github.com/kongxiangruihello/KongPass/releases/tag/v4.5.2)
+
+更换应用及随包浏览器扩展图标。已安装扩展可在设置中重新配置并在浏览器中重新加载。保险箱格式和解锁方式保持不变。
 
 ## 4.5.1 优先使用 Touch ID
 
