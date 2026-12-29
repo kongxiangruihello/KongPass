@@ -62,13 +62,13 @@ struct Detail: View {
         HStack(spacing:10) {
             Text("复制").font(.caption).foregroundStyle(.secondary)
             if !item.login.isEmpty {
-                Button("用户名",systemImage:"person") { s.visit(item.id); s.copy(item.login) }
+                Button("用户名",systemImage:"person") { s.copy(item.login); s.recordCopy(item.id) }
             }
             if !item.password.isEmpty {
-                Button("密码",systemImage:"key") { s.visit(item.id); s.copy(item.password) }
+                Button("密码",systemImage:"key") { s.copy(item.password); s.recordCopy(item.id) }
             }
             if let code = OTP(item.info.seed ?? "") {
-                Button("验证码",systemImage:"timer") { s.visit(item.id); s.copyCode(code) }
+                Button("验证码",systemImage:"timer") { s.copyCode(code); s.recordCopy(item.id) }
             }
         }.buttonStyle(.bordered).tint(kind.tint).controlSize(.small)
     }

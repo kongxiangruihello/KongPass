@@ -112,7 +112,7 @@ struct SyncView: View {
                 SyncHistory(entries:previous?.history ?? [])
                 if previous?.enabled == true && !success {
                     Button("停用同步") {
-                        s.disableSync()
+                        guard s.disableSync() else { notice = "未能停用同步，请核对连接设置。"; return }
                         folder = nil; plan = nil; choices = [:]
                         notice = "已停用。文件夹中的加密文件不会删除。"
                     }.disabled(working)
@@ -131,7 +131,7 @@ struct SyncView: View {
             if let plan {
                 SyncStatus(plan:plan,stamp:checkedAt)
                 if plan.recovering {
-                    Text("发现上次写入中断。已核对本机发布文件，重新比较本机与另一台当前内容。单边项目默认保留，请重新选择冲突处理方式。").foregroundStyle(.orange)
+                    Text("发现上次写入中断。已核对本机发布文件，重新比较本机与另一台当前内容。单边项目默认保留，可能包含此前删除的记录。请逐条核对删除和冲突后再提交。").foregroundStyle(.orange)
                 }
                 Text(plan.initial ? "首次发布：完整加密库将写入所选文件夹。" : plan.peer == nil ? "尚未收到另一台 Mac 的文件。仅更新本机的加密副本。" : "差异共 \(changes.count) 项，待决定 \(unresolved) 项。可逐项更改取舍。")
                     .font(.headline)

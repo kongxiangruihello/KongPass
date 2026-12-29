@@ -71,7 +71,7 @@ async function setupHints(tab) {
           if(now.active && now.url===tab.url && !now.pendingUrl) {
             await chrome.scripting.executeScript({target:{tabId:tab.id},files});
           }
-          status.textContent='已开启。关闭面板后点登录框，如未出现请刷新网页。';
+          status.textContent='已开启。登录框右侧会显示钥匙，点击后在本机选择账户。';
         }
       } catch {status.textContent='设置未完成，请刷新网页并检查扩展的网站权限。';}
       finally {on=await enabled(site);draw();button.disabled=false;}

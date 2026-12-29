@@ -29,13 +29,38 @@ struct QuickSettings:View {
     }
 }
 
-struct ClipClock:View {
-    @ObservedObject var s:Store
-    var compact = false
+@MainActor final class ClipboardStatus:ObservableObject {
+    @Published var session:ClipSession? { didSet { if session == nil { feedback = "" } } }
+    @Published private(set) var feedback = ""
+    func announce(_ change:Int,lifetime:Int) {
+        feedback = "已复制 · \(lifetime) 秒后清除"
+        DispatchQueue.main.asyncAfter(deadline:.now()+3) { [weak self] in
+            guard self?.session?.change == change else { return }
+            self?.feedback = ""
+        }
+    }
+}
+
+struct CopyNotice:View {
+    @ObservedObject var status:ClipboardStatus
+    let notice:String
     var body:some View {
-        if let clip = s.clip {
+        let text = status.feedback.isEmpty ? notice : status.feedback
+        if !text.isEmpty { Text(text).padding(12).background(.regularMaterial,in:Capsule()).padding() }
+    }
+}
+
+struct ClipClock:View {
+    @ObservedObject var status:ClipboardStatus
+    let compact:Bool
+    @MainActor init(s:Store,compact:Bool=false) {
+        self.status = s.clipboard
+        self.compact = compact
+    }
+    var body:some View {
+        if let clip = status.session {
             TimelineView(.periodic(from:.now,by:1)) { _ in
-                let n = clip.seconds(NSPasteboard.general.changeCount,now:ProcessInfo.processInfo.systemUptime)
+                let n = clip.seconds(clip.change,now:ProcessInfo.processInfo.systemUptime)
                 if n > 0 {
                     Text((clip.account == nil ? "" : "⌃⌥⌘P ") + (compact ? "\(n)s" : "\(n) 秒后清除"))
                         .monospacedDigit().lineLimit(1)

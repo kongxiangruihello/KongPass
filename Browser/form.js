@@ -1,7 +1,7 @@
 // Runs in the top document's isolated world only. Never submit a form.
 function fillPage(origin, token, account, mode = "fill") {
   const previous = globalThis.kpPending;
-  if (previous && mode !== "scan" && mode !== 'hint') previous.cancel();
+  if (previous && mode !== "scan" && mode !== 'hint' && mode !== 'suggest') previous.cancel();
   if (window !== top || location.protocol !== 'https:' || location.origin !== origin ||
       document.visibilityState !== 'visible') return 'page';
   function visible(el) {
@@ -26,6 +26,7 @@ function fillPage(origin, token, account, mode = "fill") {
   const description=e=>descriptors(e).join(' ');
   const fresh = passwords.filter(e=>/new-password/i.test(e.autocomplete) || /新密码|确认密码|重复密码|new[_ -]?pass|confirm[_ -]?pass/i.test(description(e)));
   if (fresh.length) {
+    if (mode==='suggest') return null;
     if (mode === 'hint') {
       const p = fresh[0].form;
       if (!p || document.activeElement?.form !== p || !passwords.includes(document.activeElement) ||
@@ -35,6 +36,7 @@ function fillPage(origin, token, account, mode = "fill") {
   }
   const codes = shown.filter(e=>/(^|\s)one-time-code(\s|$)/i.test(e.autocomplete));
   if (codes.length && !passwords.length) {
+    if (mode==='suggest') return null;
     const code = codes[0], parent = code.form;
     if (codes.length !== 1 || !parent || !/^(text|tel|number)$/.test(code.type) ||
         fields.some(e=>e!==code && e.form===parent && (e.type==='password'||/one-time-code/i.test(e.autocomplete))) ||
@@ -94,6 +96,8 @@ function fillPage(origin, token, account, mode = "fill") {
       Array.from(document.querySelectorAll('[formaction]')).some(e=>e.form === form && !sameSite(e.formAction))) return 'form';
 
   const kind = firstStep ? 'username' : user ? 'fill' : 'password';
+  // Used only inside the isolated world. Do not focus, read values, or arm a fill.
+  if (mode==='suggest') return {input:user || pass, kind};
   if (mode === 'hint') return (user && document.activeElement===user || pass && document.activeElement===pass) ? kind : 'form';
   if (pass?.value || (firstStep && user.value)) return 'occupied';
   if (mode === 'scan') return kind;

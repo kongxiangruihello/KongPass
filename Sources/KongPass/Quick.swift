@@ -197,7 +197,7 @@ extension Store {
                   NSWorkspace.shared.open(url) else { return false }
         }
         guard action == .open || clip != nil else { return false }
-        visit(id)
+        if action == .open { visit(id) } else { recordCopy(id) }
         return true
     }
 }

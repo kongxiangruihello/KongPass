@@ -3,7 +3,7 @@
      new URL(location.href).password || globalThis.kpHints) return;
   const watch=new AbortController(), signal=watch.signal;
   const send=(kind,extra={})=>chrome.runtime.sendMessage({inline:true,kind,...extra});
-  let field,host,mode,tip,timeout,serial=0,filled,frame;
+  let passive=false, dismissed, field,host,mode,tip,timeout,serial=0,filled,frame;
   function clear() {
     serial++;
     cancelAnimationFrame(frame);
@@ -20,10 +20,10 @@
   globalThis.kpHints=true;
   function place(){
     if(!host) return;
-    if(!field?.isConnected || field!==document.activeElement) return clear();
+    if(!field?.isConnected || (!passive && field!==document.activeElement)) return clear();
     const r=field.getBoundingClientRect();
     if(r.width<90 || r.height<18 || r.right<24 || r.bottom<20 || r.left>innerWidth || r.top>innerHeight) return clear();
-    const left=Math.max(0,Math.min(innerWidth-30,r.right-35));
+    const left=Math.max(0,Math.min(innerWidth-48,r.right-50));
     host.style.setProperty('left',left+'px','important');
     host.style.setProperty('top',(r.top+r.height/2-13)+'px','important');
     tip.style.left=Math.max(4,Math.min(innerWidth-222,r.left))-left+'px';
@@ -31,39 +31,54 @@
   }
   const labels={fill:'选择账户并填写',username:'选择账户填写用户名',password:'选择账户填写密码',
     otp:'选择账户填写验证码',register:'生成新账户密码',update:'生成替换密码'};
-  async function focus(input) {
+  function candidate() {
+    const active=document.activeElement;
+    if(document.hidden || (active && active!==document.body && active!==document.documentElement)) return;
+    const suggestion=fillPage(location.origin,null,null,'suggest');
+    if(suggestion?.input instanceof HTMLInputElement && suggestion.input!==dismissed) return suggestion;
+  }
+  async function focus(input, preview=false) {
     clear();
-    if(!(input instanceof HTMLInputElement) || input!==document.activeElement || signal.aborted) return;
-    const kind=fillPage(location.origin,null,null,'hint');
+    if(!(input instanceof HTMLInputElement) || (!preview && input!==document.activeElement) || signal.aborted) return;
+    const kind=preview ? candidate()?.kind : fillPage(location.origin,null,null,'hint');
     if(!Object.hasOwn(labels,kind)) return;
     const token=serial;
     try {
       if((await send('enabled'))?.result!=='enabled') return stop();
     } catch {return stop();}
-    if(token!==serial || input!==document.activeElement || signal.aborted || !input.isConnected) return;
+    if(token!==serial || signal.aborted || !input.isConnected) return;
+    if(preview ? candidate()?.input!==input : input!==document.activeElement) return;
+    passive=preview;
     field=input;mode=kind;
     host=document.createElement('div');
-    host.style.cssText='all:initial!important;display:block!important;position:fixed!important;width:26px!important;height:26px!important;z-index:2147483647!important;';
+    host.style.cssText='all:initial!important;display:block!important;position:fixed!important;width:44px!important;height:26px!important;z-index:2147483647!important;';
     const root=host.attachShadow({mode:'closed'});
     const style=document.createElement('style');
-    style.textContent='button{all:initial;position:absolute;box-sizing:border-box;cursor:pointer;background:#165adc;color:white;font:600 13px/1.4 -apple-system,sans-serif;border-radius:8px;box-shadow:0 3px 12px #00205135}button:hover{background:#0d439d}button:disabled{cursor:wait}.key{display:grid;place-items:center;width:26px;height:26px}.tip{padding:9px 12px;width:max-content;max-width:218px;border:1px solid #ccdaef;background:white;color:#123b78}.tip:hover{background:#edf4ff}';
+    style.textContent='button{all:initial;position:absolute;box-sizing:border-box;cursor:pointer;background:#165adc;color:white;font:600 13px/1.4 -apple-system,sans-serif;border-radius:8px;box-shadow:0 3px 12px #00205135}button:hover{background:#0d439d}button:disabled{cursor:wait}.key{display:flex;align-items:center;justify-content:center;gap:3px;width:44px;height:26px;background:#112e52;border:1px solid #ffffffaa;border-radius:14px}.tip[hidden]{display:none!important}.tip{padding:9px 12px;width:max-content;max-width:218px;border:1px solid #ccdaef;background:white;color:#123b78}.tip:hover{background:#edf4ff}';
     const key=document.createElement('button');
     key.className='key';key.title='KongPass · '+labels[kind];key.tabIndex=-1;
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
     svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('width','19');svg.setAttribute('height','19');
     const path=document.createElementNS(svg.namespaceURI,'path');
-    path.setAttribute('fill','white');path.setAttribute('fill-rule','evenodd');
+    path.setAttribute('fill','#ffda84');path.setAttribute('fill-rule','evenodd');
     path.setAttribute('d','M12 12A6 6 0 1 1 14 14L11 17L9 15L7 17L9 19L6 22H2V18Z M16 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0');
-    svg.append(path);key.append(svg);
+    svg.append(path);key.append('›',svg);key.setAttribute('aria-label',key.title);
     tip=document.createElement('button');tip.className='tip';tip.tabIndex=-1;
     tip.textContent='KongPass · '+labels[kind];
+    tip.hidden=preview;
     const label=tip;
     for(const b of [key,tip]) {
       b.onmousedown=e=>e.preventDefault();
       b.onclick=async e=>{
         if(!e.isTrusted || e.button!==0 || input!==field || token!==serial ||
-           input!==document.activeElement || fillPage(location.origin,null,null,'hint')!==mode) return;
+           document.hidden || key.disabled) return;
+        if(preview) {
+          const current=candidate();
+          if(current?.input!==input || current.kind!==mode) return;
+        } else if(input!==document.activeElement || fillPage(location.origin,null,null,'hint')!==mode) return;
         e.stopPropagation();
+        dismissed=input;
+        label.hidden=false;
         key.disabled=label.disabled=true;label.textContent='请在 KongPass 中验证并选择账户';
         try {
           const response=await send('choose',{mode:({otp:'otpFill',register:'prepare',update:'change'})[kind]||kind});
@@ -75,18 +90,18 @@
     }
     root.append(style,key,tip);document.documentElement.append(host);place();
   }
-  document.addEventListener('focusin',e=>{if(e.isTrusted) focus(e.target);},{capture:true,signal});
+  document.addEventListener('focusin',e=>{if(e.isTrusted){dismissed=null;focus(e.target);}},{capture:true,signal});
   document.addEventListener('focusout',e=>{if(e.target===field) clear();},{capture:true,signal});
   document.addEventListener('click',e=>{
     if(e.isTrusted && !host && e.target===document.activeElement) focus(e.target);
   },{capture:true,signal});
-  document.addEventListener('keydown',e=>{if(e.key==='Escape') clear();},{capture:true,signal});
-  document.addEventListener('input',e=>{if(e.isTrusted){filled=null;if(e.target===field)clear();}},{capture:true,signal});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'){dismissed=field||document.activeElement;clear();}},{capture:true,signal});
+  document.addEventListener('input',e=>{if(e.isTrusted){filled=null;if(e.target===field){dismissed=field;clear();}}},{capture:true,signal});
   for(const name of ['resize','scroll']) window.addEventListener(name,()=>{
-    if(host){cancelAnimationFrame(frame);frame=requestAnimationFrame(place);}
+    if(host){cancelAnimationFrame(frame);frame=requestAnimationFrame(place);} else refresh();
   },{capture:true,signal});
   window.addEventListener('pagehide',clear,{signal});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)clear();},{signal});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)clear();else refresh();},{signal});
   let notification,noticeTimer,noticeUntil=0;
   function closeNotice() {
     clearTimeout(noticeTimer);
@@ -135,20 +150,31 @@
   send('notice').then(remind).catch(()=>{});
   // A single-page login can replace the active input without a navigation.
   let pending=0;
-  const observe=new MutationObserver(()=>{
-    if(pending || signal.aborted || !(document.activeElement instanceof HTMLInputElement)) return;
+  function refresh(){
+    if(pending || signal.aborted || document.hidden) return;
     pending=requestAnimationFrame(()=>{
       pending=0;
+      if(signal.aborted || document.hidden) return;
       const active=document.activeElement;
-      if(!(active instanceof HTMLInputElement)) return clear();
-      const kind=fillPage(location.origin,null,null,'hint');
-      if(!Object.hasOwn(labels,kind)) return clear();
-      if(active!==field || kind!==mode) focus(active);
+      if(active instanceof HTMLInputElement) {
+        if(active===dismissed) return;
+        const kind=fillPage(location.origin,null,null,'hint');
+        if(!Object.hasOwn(labels,kind)) return clear();
+        if(active!==field || kind!==mode || passive) focus(active);
+        else place();
+        return;
+      }
+      const next=candidate();
+      if(!next) { if(host && !tip?.disabled) clear(); return; }
+      if(next.input!==field || !passive || next.kind!==mode) focus(next.input,true);
       else place();
     });
-  });
+  }
+  const observe=new MutationObserver(refresh);
   observe.observe(document.body||document.documentElement,{childList:true,subtree:true,attributes:true,
-    attributeFilter:['hidden','type','autocomplete','disabled','readonly','placeholder']});
+    attributeFilter:['hidden','type','autocomplete','disabled','readonly','placeholder','action','formaction','aria-hidden','class']});
+  window.addEventListener('pageshow',refresh,{signal});
+  window.addEventListener('load',refresh,{signal});
   signal.addEventListener('abort',()=>{observe.disconnect();cancelAnimationFrame(pending);});
   // A submit event does not prove acceptance. Record only the kind of reminder.
   document.addEventListener('submit',e=>{
@@ -164,5 +190,5 @@
       passwords.some(x=>/current-password|旧密码|原密码|当前密码|old[_ -]?pass/i.test(descriptor(x)));
     send('submitted',{update}).then(remind).catch(()=>{});
   },{capture:true,signal});
-  if(document.hasFocus()) focus(document.activeElement);
+  refresh();
 })();

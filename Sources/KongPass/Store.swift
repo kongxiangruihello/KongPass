@@ -62,10 +62,13 @@ import VaultCore
     }
     @Published private(set) var folders: [SmartFolder] = []
     @Published private(set) var patterns: [ItemPattern] = []
+    private var patternsUnavailable = false
+    private var foldersUnavailable = false
+    var migrationBlocked:Bool { reviewUnavailable || patternsUnavailable || foldersUnavailable }
     private func patternKey(_ b:Box) -> String { "patterns." + slot.id + "." + b.salt.base64EncodedString() }
     func savePatterns(_ list:[ItemPattern]) -> Bool {
         tick()
-        guard let box, !busy, !syncing, !updating, let bytes = try? box.sealPatterns(list) else { return false }
+        guard let box, !busy, !syncing, !updating, !patternsUnavailable, let bytes = try? box.sealPatterns(list) else { return false }
         UserDefaults.standard.set(bytes,forKey:patternKey(box))
         patterns = list
         return true
@@ -73,7 +76,7 @@ import VaultCore
     private func folderKey(_ b:Box) -> String { "smart." + slot.id + "." + b.salt.base64EncodedString() }
     func saveFolders(_ list:[SmartFolder]) -> Bool {
         tick()
-        guard let box, !busy, !syncing, !updating, let bytes = try? box.sealFolders(list) else { return false }
+        guard let box, !busy, !syncing, !updating, !foldersUnavailable, let bytes = try? box.sealFolders(list) else { return false }
         UserDefaults.standard.set(bytes,forKey:folderKey(box))
         folders = list
         return true
@@ -212,7 +215,18 @@ import VaultCore
             self.error = "无法更改投影模式，请检查保险箱目录权限，并暂停投影。"
         }
     }
-    @Published private(set) var clip:ClipSession?
+    let clipboard = ClipboardStatus()
+    var clip:ClipSession? { clipboard.session }
+
+    // Keep visit bookkeeping off the immediate copy path. Never retain the secret.
+    func recordCopy(_ id:UUID) {
+        guard clip != nil else { return }
+        let token = generation
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.generation == token else { return }
+            self.visit(id)
+        }
+    }
     func finishSequence() {
         tick()
         guard let clip, let id = clip.account, clip.seconds(NSPasteboard.general.changeCount,now:ProcessInfo.processInfo.systemUptime) > 0,
@@ -251,7 +265,7 @@ import VaultCore
                 try PasswordChange(snapshot:snapshot,current:current,next:next)
             }.value
             guard token == generation, self.snapshot == snapshot, !syncing, !updating else { return false }
-            guard !reviewUnavailable else { return false }
+            guard !migrationBlocked else { return false }
             let updatedReview = try plan.newBox.sealReview(review)
             let updatedPatterns = try plan.newBox.sealPatterns(patterns)
             let updatedRules = try plan.newBox.sealFolders(folders)
@@ -274,8 +288,11 @@ import VaultCore
     var file: URL { base.appendingPathComponent("vault.kongpass") }
     var exists: Bool { FileManager.default.fileExists(atPath: file.path) }
     @Published var touchStatus = ""
+    private func enforceIdleLock() {
+        if box != nil && Privacy.expired(last:last,now:ProcessInfo.processInfo.systemUptime,minutes:idleMinutes) { lock() }
+    }
     func activity() {
-        tick()
+        enforceIdleLock()
         last = ProcessInfo.processInfo.systemUptime
     }
     func tick() {
@@ -285,7 +302,7 @@ import VaultCore
             if box == nil { gateNotice = "浏览器请求已过期，请重新点击扩展。" }
             else { message("浏览器请求已过期，请重新点击扩展。") }
         }
-        if box != nil && Privacy.expired(last:last,now:ProcessInfo.processInfo.systemUptime,minutes:idleMinutes) { lock() }
+        enforceIdleLock()
         if box != nil, let next = catalog.nextReview, next <= Date() { catalog = Catalog(items,reusing:catalog) }
         sampleIfNeeded()
     }
@@ -331,6 +348,8 @@ import VaultCore
         browserTask = nil
         generatorOpen = false
         requested = nil
+        foldersUnavailable = false
+        patternsUnavailable = false
         folders = []
         patterns = []
         catalog = Catalog([])
@@ -347,16 +366,19 @@ import VaultCore
     func clear() {
         Shortcut.shared.cancelSecond()
         if let clip, NSPasteboard.general.changeCount == clip.change { NSPasteboard.general.clearContents() }
-        clip = nil
+        if clip != nil { clipboard.session = nil }
     }
     func copy(_ value: String, validFor: Int? = nil, followedBy account:UUID? = nil) {
-        tick()
+        enforceIdleLock()
         guard box != nil, !value.isEmpty else { return }
-        clear()
+        // prepareForNewContents replaces the old payload. Avoid a second clear
+        // and a transient empty UI state on rapid repeated copies.
+        Shortcut.shared.cancelSecond()
         if let account {
             guard let row = catalog.item(account), !row.password.isEmpty, !row.login.isEmpty,
                   row.login.utf8.elementsEqual(value.utf8),
                   Shortcut.shared.arm({ [weak self] in self?.finishSequence() }) else {
+                clear()
                 error = "无法启用连续复制，请检查 ⌃⌥⌘P 是否被占用。"
                 return
             }
@@ -367,13 +389,13 @@ import VaultCore
         let entry = NSPasteboardItem()
         guard entry.setData(Data(), forType:.init("org.nspasteboard.ConcealedType")),
               entry.setString(value,forType:.string), p.writeObjects([entry]) else {
-            Shortcut.shared.cancelSecond()
+            clear()
             error = "无法写入剪贴板。"
             return
         }
         let n = p.changeCount
-        clip = ClipSession(change:n,deadline:ProcessInfo.processInfo.systemUptime+Double(lifetime),account:account)
-        message("已复制 · \(lifetime) 秒后清除")
+        clipboard.session = ClipSession(change:n,deadline:ProcessInfo.processInfo.systemUptime+Double(lifetime),account:account)
+        clipboard.announce(n,lifetime:lifetime)
         DispatchQueue.main.asyncAfter(deadline: .now()+Double(lifetime)) { if self.clip?.change == n { self.clear() } }
     }
     func message(_ s: String) {
@@ -455,11 +477,11 @@ import VaultCore
                 last = ProcessInfo.processInfo.systemUptime
                 if let data = UserDefaults.standard.data(forKey:folderKey(b)) {
                     do { folders = try b.openFolders(data) }
-                    catch { folders = []; message("本机智能分类无法读取，保险箱项目未受影响。") }
+                    catch { foldersUnavailable = true; folders = []; self.error = "智能分类读取失败，已保留原配置并暂停覆盖与改密。" }
                 } else { folders = [] }
                 if let data = UserDefaults.standard.data(forKey:patternKey(b)) {
                     do { patterns = try b.openPatterns(data) }
-                    catch { patterns = []; message("无法读取本机模板，保险箱项目未受影响。") }
+                    catch { patternsUnavailable = true; patterns = []; self.error = "本机模板读取失败，已保留原配置并暂停覆盖与改密。" }
                 } else { patterns = [] }
                 review = ReviewPlan()
                 reviewUnavailable = false
@@ -643,7 +665,8 @@ import VaultCore
         c.monitor = monitor
         c.automatic = monitor && automatic && c.peer != nil && c.peerDigest != nil
         resetChecks()
-        try? remember(c,for:box)
+        do { try remember(c,for:box) }
+        catch { self.error = "同步监控设置未保存，请重新检查。" }
         objectWillChange.send()
     }
     private var canCheck:Bool {
@@ -691,13 +714,14 @@ import VaultCore
     private func remember(_ c: Connection, for b: Box) throws {
         UserDefaults.standard.set(try JSONEncoder().encode(c),forKey:syncKey(b))
     }
-    func disableSync() {
-        guard !syncing, var c = connection, let box else { return }
+    func disableSync() -> Bool {
+        guard !syncing, var c = connection, let box else { return false }
         resetChecks()
         c.enabled = false
         c.automatic = false
         c.monitor = false
-        try? remember(c,for:box)
+        do { try remember(c,for:box); objectWillChange.send(); return true }
+        catch { return false }
     }
     func previewSync(_ folder: URL) async throws -> FolderSession {
         guard let box, let snapshot, !syncing else { throw SyncIssue.changed }
@@ -728,15 +752,11 @@ import VaultCore
         defer { syncing = false; sampleIfNeeded() }
         let token = generation
         let local = file
-        let root = base
         guard !reviewUnavailable, review.permits(items,replacingWith:try plan.merge.resolve(choices)) else { throw SyncIssue.changed }
         do {
         let outcome = try await Task.detached {
-            let archive = Recovery(root:root,box:box)
             guard try Disk.read(local) == snapshot else { throw SyncIssue.changed }
-            let saved = try archive.checkpoint(snapshot)
             let (bytes,items) = try plan.commit(box:box,local:local,choices:choices,journal:true)
-            try? archive.trim(keeping:saved)
             return (bytes,Catalog(items),Data(SHA256.hash(data:bytes)),plan.peerDigest)
         }.value
         var next = Connection(folder:plan.folder,device:plan.device,peer:plan.peer,date:Date(),
@@ -757,7 +777,8 @@ import VaultCore
             if same, var c = previous {
                 c.automatic = false
                 c.record(mode + " · 未完成，需重新预览")
-                try? remember(c,for:box)
+                do { try remember(c,for:box) }
+                catch { self.error = "未能保存暂停自动同步的设置，请核对连接。" }
             }
             if generation == token {
                 syncHint = "同步中断，请核对"

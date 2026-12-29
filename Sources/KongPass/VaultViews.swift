@@ -54,6 +54,7 @@ struct PasswordSheet: View {
             Text("改密后自动锁定，请重新配置 Touch ID。若有另一台 Mac，请先完成同步，再用新库备份和新的空文件夹重新配对。")
                 .foregroundStyle(.secondary)
             Toggle("我已了解旧副本仍需旧密码",isOn:$confirmed)
+            if s.migrationBlocked { Text("本机保护设置、模板或智能分类未能完整读取。已暂停改密，原配置保留。").foregroundStyle(.orange) }
             if failed { Text("未完成改密。请检查当前密码、磁盘空间或文件变更。").foregroundStyle(.red) }
             HStack {
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -64,7 +65,7 @@ struct PasswordSheet: View {
                     current = ""; next = ""; repeatPass = ""
                     Task { failed = !(await s.changePassword(old,fresh)) }
                 }.buttonStyle(.borderedProminent)
-                    .disabled(!confirmed || current.isEmpty || next.count < 12 || current == next || !next.utf8.elementsEqual(repeatPass.utf8))
+                    .disabled(s.migrationBlocked || !confirmed || current.isEmpty || next.count < 12 || current == next || !next.utf8.elementsEqual(repeatPass.utf8))
             }
         }.textFieldStyle(.roundedBorder).padding(26).frame(width:470)
         .disabled(s.busy || s.syncing || s.updating).interactiveDismissDisabled(s.busy)

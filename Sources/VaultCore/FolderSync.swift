@@ -241,10 +241,15 @@ public struct FolderSession {
         var error: NSError?
         var problem: Error?
         var completed = false
+        let archive = Recovery(root:directory,box:box)
+        var saved:Recovery.Entry?
         coordinator.coordinate(writingItemAt:folder,options:[],error:&error) { dest in
             do {
                 guard !PendingSave.pending(directory), try Self.files(dest) == captured, try Disk.read(local) == source else { throw SyncIssue.changed }
-                try Disk.checkedCopy(source,to:backup)
+                // Journaled app sync uses the same bounded history as ordinary saves.
+                // Preserve the standalone API's legacy recovery file for other callers.
+                if journal { saved = try archive.checkpoint(source) }
+                else { try Disk.checkedCopy(source,to:backup) }
                 let output = Self.path(dest,device)
                 do {
                     if journal {
@@ -271,6 +276,8 @@ public struct FolderSession {
         }
         if let problem { throw problem }
         guard completed, error == nil else { throw SyncIssue.unavailable }
+        // Never trim when the coordinated write failed.
+        if let saved { try? archive.trim(keeping:saved) }
         return (result,items)
     }
 }

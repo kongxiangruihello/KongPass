@@ -52,8 +52,8 @@ struct WebPanel: View {
         } else if otp {
             guard let code = OTP(item.info.seed ?? "") else { return }
             let now = Date()
-            s.visit(item.id)
             s.copy(code.code(now),validFor:code.remaining(now))
+            s.recordCopy(item.id)
             dismiss()
         } else {
             var draft = item

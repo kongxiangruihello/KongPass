@@ -28,6 +28,23 @@ final class SyncPolicyTests:XCTestCase {
                                  source:bytes,box:box,items:box.open(bytes),expectedDigest:digest(original),
                                  expectedPeerDigest:trusted ? digest(original) : nil)
     }
+    func testJournaledSyncUsesBoundedHistoryAndKeepsManualCopies() throws {
+        let dir = local.deletingLastPathComponent()
+        let keep = dir.appendingPathComponent("BeforeSync-manual.kongpass")
+        try original.write(to:keep)
+        let archive = Recovery(root:dir,box:box)
+        for _ in 0..<12 {
+            let plan = try session()
+            _ = try plan.commit(box:box,local:local,choices:[:],journal:true)
+            plan.finishJournal()
+        }
+        let entries = try archive.list(.history)
+        XCTAssertEqual(entries.count,10)
+        for entry in entries { XCTAssertEqual(try Disk.read(entry.id), original) }
+        XCTAssertEqual(try Disk.read(keep),original)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath:dir.path)
+            .filter { $0.hasPrefix("BeforeSync-") },[keep.lastPathComponent])
+    }
     func testChangeDetection() throws {
         func changed() throws -> Bool {
             try FolderSession.changed(folder:folder,device:id,peer:peer,source:original,digest:digest(original),peerDigest:digest(original))

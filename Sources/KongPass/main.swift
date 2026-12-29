@@ -193,7 +193,7 @@ struct Gate: View {
                 }.buttonStyle(.link)
             }
             if s.busy { ProgressView().controlSize(.small) }
-            Text("4.5.2 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("4.6.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:316).padding(26)
                 .paperPanel(20)
                 .shadow(color:.black.opacity(0.07),radius:18,y:8)
@@ -431,7 +431,7 @@ struct LibraryView: View {
             Button("锁定",systemImage:"lock.fill") { s.lock() }.help("锁定 ⌘L")
         }
         .overlay(alignment:.bottom) {
-            if !s.notice.isEmpty { Text(s.notice).padding(12).background(.regularMaterial,in:Capsule()).padding() }
+            CopyNotice(status:s.clipboard,notice:s.notice)
         }
         .onChange(of:s.requested,initial:true) {
             if let id = s.requested {

@@ -51,10 +51,11 @@ struct ItemBrowser: View {
     @Environment(\.colorScheme) private var scheme
 
     private func copy(_ item: Item, password: Bool) {
-        s.tick()
         guard let current = s.catalog.item(item.id) else { return }
-        s.visit(item.id)
-        s.copy(password ? current.password : current.login)
+        let value = password ? current.password : current.login
+        guard !value.isEmpty else { return }
+        s.copy(value)
+        s.recordCopy(item.id)
     }
     @ViewBuilder private func actions(_ item: Item) -> some View {
         Button("查看详情",systemImage:"sidebar.right") { marked.removeAll(); selection = item.id }
