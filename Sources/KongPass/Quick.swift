@@ -131,7 +131,7 @@ struct Tray: View {
                 Button(s.box == nil ? "打开并解锁" : "打开保险箱") { s.requestUnlock(); show("vault") }
             }.padding(12).paperPanel(12)
             Button {
-                show("quick")
+                show(s.quickDestination())
             } label: {
                 HStack {
                     Label("快速访问",systemImage:"bolt.fill")

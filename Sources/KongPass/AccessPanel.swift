@@ -8,6 +8,53 @@ struct AccessPanel:View {
     @Environment(\.dismissWindow) private var dismiss
     @AppStorage("quickLayout") private var layout = QuickAction.defaults
     @FocusState private var focus:Bool
+    @Environment(\.controlActiveState) private var windowState
+    @State private var verifying:UUID?
+    @State private var touchAvailable = false
+    @State private var needsMaster = false
+    private func refreshMethods() {
+        guard s.canStartQuickTouch, !PendingSave.pending(s.slot.folder) else {
+            touchAvailable = false; needsMaster = false
+            return
+        }
+        let methods = s.deviceMethods()
+        touchAvailable = methods.touch
+        needsMaster = methods.requiresMaster
+    }
+    private func beginTouch(retry:Bool = false) {
+        guard verifying == nil else { return }
+        if retry {
+            guard windowState == .key else { return }
+        } else if !s.takeQuickPrompt(key:windowState == .key) { return }
+        refreshMethods()
+        guard touchAvailable, s.canStartQuickTouch,
+              !NSApp.windows.contains(where:{ $0.attachedSheet != nil }) else { return }
+        verifying = s.generation
+        s.authenticate("",touch:true)
+    }
+    private var locked:some View {
+        VStack(spacing:14) {
+            Image(systemName:touchAvailable ? "touchid" : "lock.shield").font(.system(size:40)).foregroundStyle(Ink.jade)
+            Text(s.presenting ? "投影隐私模式" : verifying != nil ? "请使用触控 ID 解锁" : "保险箱已锁定").font(Ink.heading)
+            if verifying != nil {
+                ProgressView().controlSize(.small)
+            } else {
+                if needsMaster {
+                    Text("根据安全设置，本次需要保险箱主密码。").foregroundStyle(.secondary)
+                } else if !s.gateNotice.isEmpty && !s.presenting {
+                    Text(s.gateNotice).foregroundStyle(.secondary).lineLimit(2)
+                }
+                if touchAvailable && !s.presenting {
+                    Button("使用触控 ID 解锁") { beginTouch(retry:true) }
+                        .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                }
+                Button(s.presenting ? "打开 KongPass" : touchAvailable || needsMaster ? "使用主密码…" : "前往解锁") {
+                    close()
+                    open(id:"vault")
+                }.keyboardShortcut(touchAvailable ? nil : KeyboardShortcut.defaultAction)
+            }
+        }.disabled(s.busy || s.updating || s.syncing)
+    }
     @State private var scope = AccessScope.all
     @State private var query = ""
     @State private var selection:String?
@@ -133,19 +180,36 @@ struct AccessPanel:View {
     var body:some View {
         VStack(spacing:12) {
             if s.box != nil { unlocked }
-            else {
-                Image(systemName:"lock.shield").font(.largeTitle).foregroundStyle(Ink.jade)
-                Text(s.presenting ? "投影隐私模式" : "保险箱已锁定").font(Ink.heading)
-                Button("前往解锁") { close(); s.requestUnlock(); open(id:"vault") }.keyboardShortcut(.defaultAction)
-            }
+            else { locked }
         }.padding(18).frame(width:740,height:520).background(Ink.page).tint(Ink.jade)
-        .onAppear { reset(); focus = true }
-        .onDisappear { reset(); s.clearAccessResults() }
+        .onAppear {
+            reset()
+            focus = s.box != nil
+            if s.quickPrompt == nil { refreshMethods() }
+            beginTouch()
+        }
+        .onChange(of:windowState) { beginTouch() }
+        .onChange(of:s.quickPrompt) { beginTouch() }
+        .onChange(of:s.busy) {
+            if !s.busy {
+                verifying = nil
+                if s.box != nil { focus = true } else { refreshMethods() }
+            }
+        }
+        .onDisappear {
+            s.clearQuickPrompt()
+            if verifying == s.generation && s.busy && s.box == nil { s.lock() }
+            verifying = nil
+            reset()
+            s.clearAccessResults()
+        }
         .onChange(of:query) { selection = nil }
         .onChange(of:scope) { selection = nil; focus = true }
-        .onChange(of:s.generation) { reset() }
+        .onChange(of:s.generation) { verifying = nil; reset(); refreshMethods() }
         .onExitCommand { close() }
-        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didResignActiveNotification)) { _ in close() }
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didResignActiveNotification)) { _ in
+            if verifying == nil { close() }
+        }
     }
 }
 

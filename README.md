@@ -1,6 +1,14 @@
-# KongPass 4.9.2
+# KongPass 4.9.3
 
 macOS 15 及以上的本地密码保险箱。保险箱可离线使用。测试版仅使用模拟记录。请保留原有密码管理器及其备份。尚未完成独立安全审计，也未完成 Touch ID、睡眠和锁屏的实机验收。
+
+## 4.9.3 快速访问优先触控 ID
+
+[下载 KongPass-4.9.3.zip](https://github.com/kongxiangruihello/KongPass/releases/download/v4.9.3/KongPass-4.9.3.zip) · [发布和校验](https://github.com/kongxiangruihello/KongPass/releases/tag/v4.9.3)
+
+已为当前保险箱启用触控 ID 时，从菜单栏或快捷键打开「快速访问」，窗口获得焦点后自动请求一次指纹解锁。成功后进入搜索，取消后可重试或改用主密码。主窗口已关闭时先打开主窗口完成解锁。
+
+定期主密码验证到期、恢复备份、投影隐私模式及保存中断待核对等情况下，不自动发起触控 ID 请求。仅发生自动锁定不会主动弹出指纹验证。浏览器扩展无需更新。
 
 ## 4.9.2 自动锁定下拉菜单
 

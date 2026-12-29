@@ -50,7 +50,7 @@ jobs:
           path: dist/*
   publish:
     needs: [verify, browser]
-    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 4.9.2]')
+    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 4.9.3]')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -60,6 +60,6 @@ jobs:
           name: KongPass
       - run: |
           sha256sum -c SHA256SUMS
-          gh release create v4.9.2 KongPass-4.9.2.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 4.9.2 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。设置 → 安全新增自动锁定下拉选项，支持 1 分钟至 8 小时及从不。保留旧版 3 分钟设置。选择从不仍会在锁屏、睡眠或切换用户时锁定。建议升级前导出加密备份。独立签名未配置，仍采用 GitHub 摘要校验。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
+          gh release create v4.9.3 KongPass-4.9.3.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 4.9.3 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。从菜单栏或快捷键打开快速访问时，已配置的保险箱优先请求触控 ID。取消后可重试或使用主密码。需要主密码时仍遵守安全设置。建议升级前导出加密备份。独立签名未配置，仍采用 GitHub 摘要校验。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
         env:
           GH_TOKEN: ${{ github.token }}

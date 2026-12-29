@@ -26,8 +26,8 @@ struct KongPass: App {
                 }
                 .task { WebAction.removeExpired(); updates.automaticCheck(store) }
                 .frame(minWidth: 900, minHeight: 580)
-                .onAppear { store.requestUnlock() }
-                .onDisappear { store.lock() }
+                .onAppear { store.vaultWindowMounted = true; store.requestUnlock() }
+                .onDisappear { store.vaultWindowMounted = false; store.lock() }
         }
         .defaultSize(width: 1160, height: 740)
         .commands {
@@ -72,9 +72,10 @@ struct Root: View {
         .tint(Ink.jade)
         .onAppear {
             let show = openWindow
-            store.shortcutReady = Shortcut.shared.install {
+            store.shortcutReady = Shortcut.shared.install { [weak store] in
+                guard let store else { return }
                 NSApp.activate(ignoringOtherApps:true)
-                show(id:"quick")
+                show(id:store.quickDestination())
             }
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown,.leftMouseDown,.scrollWheel,.rightMouseDown]) { event in
                 store.activity()
@@ -112,13 +113,10 @@ struct Gate: View {
     private var touchFirst: Bool { canTouch && !creating && s.restore == nil }
     private func refreshMethods() {
         guard !s.busy, s.box == nil else { return }
-        canTouch = false; canMac = false; requiresMaster = false
-        guard let handle = try? FileHandle(forReadingFrom:s.file) else { return }
-        defer { try? handle.close() }
-        guard let header = try? handle.read(upToCount:52), let salt = try? Box.getSalt(header) else { return }
-        requiresMaster = !DeviceRule.read(salt,in:s.slot.folder).allows()
-        canTouch = !requiresMaster && Finger.enabled(salt,in:s.slot.folder) && Finger.problem == nil
-        canMac = !requiresMaster && Finger.enabled(salt,in:s.slot.folder,mac:true) && Finger.issue(mac:true) == nil
+        let methods = s.deviceMethods()
+        canTouch = methods.touch
+        canMac = methods.mac
+        requiresMaster = methods.requiresMaster
     }
     private func beginUnlock() {
         guard windowState == .key, s.unlockRequest != nil else { return }
@@ -226,7 +224,7 @@ struct Gate: View {
                 }.buttonStyle(.link)
             }
             if s.busy { ProgressView().controlSize(.small) }
-            Text("4.9.2 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("4.9.3 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:316).padding(26)
                 .paperPanel(20)
                 .shadow(color:.black.opacity(0.07),radius:18,y:8)

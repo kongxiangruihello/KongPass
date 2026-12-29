@@ -178,6 +178,40 @@ import VaultCore
     @Published var restore: URL? { didSet { verifiedDigest = nil } }
     @Published var generation = UUID()
     @Published var unlockRequest: UUID?
+    var vaultWindowMounted = false
+    @Published private(set) var quickPrompt:UUID?
+
+    // The main window owns sleep, screen lock and idle observers. Never unlock without it.
+    func quickDestination() -> String {
+        tick()
+        quickPrompt = nil
+        guard vaultWindowMounted else { requestUnlock(); return "vault" }
+        if canStartQuickTouch {
+            unlockRequest = nil
+            quickPrompt = UUID()
+        }
+        return "quick"
+    }
+    var canStartQuickTouch:Bool {
+        vaultWindowMounted && box == nil && !busy && !updating && !syncing && !presenting &&
+        restore == nil && browserTask == nil && error.isEmpty
+    }
+    func takeQuickPrompt(key:Bool) -> Bool {
+        guard key, quickPrompt != nil else { return false }
+        quickPrompt = nil
+        return canStartQuickTouch
+    }
+    func clearQuickPrompt() { quickPrompt = nil }
+
+    func deviceMethods() -> (touch:Bool,mac:Bool,requiresMaster:Bool) {
+        guard !busy, box == nil, let handle = try? FileHandle(forReadingFrom:file) else { return (false,false,false) }
+        defer { try? handle.close() }
+        guard let header = try? handle.read(upToCount:52), let salt = try? Box.getSalt(header) else { return (false,false,false) }
+        guard DeviceRule.read(salt,in:slot.folder).allows() else { return (false,false,true) }
+        let touch = Finger.enabled(salt,in:slot.folder) && Finger.problem == nil
+        let mac = Finger.enabled(salt,in:slot.folder,mac:true) && Finger.issue(mac:true) == nil
+        return (touch,mac,false)
+    }
     func requestUnlock() {
         guard box == nil, restore == nil, !busy, !presenting, !syncing, !updating else { return }
         unlockRequest = UUID()
@@ -389,6 +423,7 @@ import VaultCore
         touchStatus = ""
         busy = saving
         restore = nil
+        quickPrompt = nil
         unlockRequest = nil
         generation = UUID()
         error = ""

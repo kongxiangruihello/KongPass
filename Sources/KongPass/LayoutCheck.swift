@@ -5,6 +5,39 @@ import SwiftUI
 import VaultCore
 
 @MainActor enum LayoutCheck {
+    private static func checkQuickUnlock() {
+        let s = Store()
+        precondition(s.quickDestination() == "vault" && s.quickPrompt == nil)
+        s.vaultWindowMounted = true
+        precondition(s.quickDestination() == "quick" && s.unlockRequest == nil)
+        precondition(!s.takeQuickPrompt(key:false))
+        precondition(s.takeQuickPrompt(key:true))
+        precondition(!s.takeQuickPrompt(key:true))
+        _ = s.quickDestination()
+        s.clearQuickPrompt()
+        precondition(!s.takeQuickPrompt(key:true))
+        _ = s.quickDestination()
+        s.busy = true
+        precondition(!s.takeQuickPrompt(key:true))
+        s.busy = false
+        precondition(!s.takeQuickPrompt(key:true))
+        s.restore = URL(fileURLWithPath:"/tmp/fixture-backup")
+        _ = s.quickDestination()
+        precondition(s.quickPrompt == nil)
+        s.restore = nil
+        s.updating = true
+        _ = s.quickDestination()
+        precondition(s.quickPrompt == nil)
+        s.updating = false
+        s.syncing = true
+        _ = s.quickDestination()
+        precondition(s.quickPrompt == nil)
+        s.syncing = false
+        _ = s.quickDestination()
+        s.lock()
+        precondition(!s.takeQuickPrompt(key:true))
+        print("Quick access prompt routing, focus, cancellation and one-shot checks passed")
+    }
     private static func checkCopies() {
         let s = Store()
         let board = NSPasteboard(name:NSPasteboard.Name("KongPass.tests." + UUID().uuidString))
@@ -39,6 +72,7 @@ import VaultCore
     static func run() {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.accessory)
+        checkQuickUnlock()
         checkCopies()
         var finished = false
         Task { @MainActor in
@@ -60,6 +94,9 @@ import VaultCore
             return item
         }
         for mode in [ColorScheme.light, .dark] {
+            let quick = NSHostingView(rootView:AccessPanel(s:store).environment(\.colorScheme,mode))
+            precondition(quick.fittingSize == NSSize(width:740,height:520))
+            print("Locked quick access layout passed for \(mode)")
             let fixture = Store()
             fixture.box = Box(salt:Data(repeating:7,count:16),key:SymmetricKey(size:.bits256))
             let panel = NSHostingView(rootView:Preferences(s:fixture,updates:Updates()).environment(\.colorScheme,mode))
