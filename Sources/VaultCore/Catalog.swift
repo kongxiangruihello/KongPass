@@ -252,7 +252,7 @@ public struct Catalog {
 }
 
 public enum Privacy {
-    public static let minutes = [1,3,5,10,15]
+    public static let minutes = [1,3,5,10,15,30,60]
     public static let seconds = [10,15,30,60]
     public static func timeout(_ n: Int) -> Int { minutes.contains(n) ? n : 5 }
     public static func lifetime(_ n: Int) -> Int { seconds.contains(n) ? n : 30 }

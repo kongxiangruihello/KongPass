@@ -15,6 +15,9 @@ for size in 16 32 128 256 512; do
         pixels=$((size * scale))
         sips -z "$pixels" "$pixels" release/KongPass.png \
             --out ".build/KongPass.iconset/icon_${size}x${size}${suffix}.png" >/dev/null
+        generated=".build/KongPass.iconset/icon_${size}x${size}${suffix}.png"
+        [[ "$(sips -g pixelWidth "$generated" | awk '/pixelWidth/ { print $2 }')" == "$pixels" ]]
+        [[ "$(sips -g pixelHeight "$generated" | awk '/pixelHeight/ { print $2 }')" == "$pixels" ]]
     done
 done
 iconutil -c icns .build/KongPass.iconset -o "$app/Contents/Resources/KongPass.icns"
@@ -44,7 +47,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>KongPass.icns</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>33</string>
+<key>CFBundleVersion</key><string>34</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>

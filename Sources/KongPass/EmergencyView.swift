@@ -177,7 +177,7 @@ struct EmergencyView:View {
             if let handle = try? FileHandle(forReadingFrom:s.file) {
                 defer { try? handle.close() }
                 if let data = try? handle.read(upToCount:52), let salt = try? Box.getSalt(data) {
-                    touchAvailable = Finger.enabled(salt,in:s.slot.folder)
+                    touchAvailable = DeviceRule.read(salt,in:s.slot.folder).allows() && Finger.enabled(salt,in:s.slot.folder)
                 }
             }
             mode = s.box != nil ? .backup : touchAvailable ? .touch : .restore

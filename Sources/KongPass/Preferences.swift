@@ -8,12 +8,18 @@ struct Preferences: View {
     @AppStorage("idleMinutes") private var minutes = 5
     @AppStorage("clearSeconds") private var seconds = 30
     @AppStorage("quickKey") private var shortcut = 0
+    @AppStorage("lockWhenHidden") private var lockWhenHidden = false
+    @State private var enroll = false
+    @State private var useMac = false
+    @State private var recovery = false
     @State private var conflict = false
     @State private var tab = 0
     private func section(_ n:Int,_ title:String,_ icon:String) -> some View {
         Button { tab = n } label: {
             HStack {
-                Image(systemName:icon).frame(width:20)
+                Image(systemName:icon).font(.system(size:14,weight:.semibold))
+                    .foregroundStyle(Color.white).frame(width:27,height:27)
+                    .background([Color.orange,.blue,.indigo,.green][n],in:RoundedRectangle(cornerRadius:7))
                 Text(title)
                 Spacer(minLength:0)
             }.font(.body.weight(tab == n ? .semibold : .regular)).padding(10)
@@ -27,7 +33,8 @@ struct Preferences: View {
             VStack(alignment:.leading,spacing:6) {
                 KeyTile(side:38)
                 Text("设置").font(Ink.heading).foregroundStyle(Ink.type).padding(.bottom,18)
-                section(0,"安全与隐私","lock.shield")
+                section(0,"安全","lock.fill")
+                section(3,"隐私","hand.raised.fill")
                 section(1,"浏览器与快捷键","keyboard")
                 section(2,"软件更新","arrow.triangle.2.circlepath")
                 Spacer()
@@ -35,42 +42,99 @@ struct Preferences: View {
             }.padding(15).frame(width:190).background(Ink.rail)
             Divider()
             VStack(spacing:0) {
-                DeskTitle(title:["安全与隐私","浏览器与快捷键","软件更新"][tab],symbol:["lock.shield","keyboard","arrow.down.circle"][tab])
+                DeskTitle(title:["安全","浏览器与快捷键","软件更新","隐私"][tab],symbol:["lock.shield","keyboard","arrow.down.circle","hand.raised"][tab])
                     .padding(18)
                 Divider()
                 Form {
                     if tab == 0 { protection }
                     else if tab == 1 { connections }
+                    else if tab == 3 { privacy }
                     else { software }
                 }.formStyle(.grouped).scrollContentBackground(.hidden).id(tab)
             }
-        }.background(Ink.page).tint(Ink.jade).frame(width:752,height:610)
+        }.background(Ink.page).tint(Ink.jade).frame(width:790,height:654)
+        .sheet(isPresented:$enroll) { Enrollment(s:s,mac:useMac) }
+        .sheet(isPresented:$recovery) { EmergencyView(s:s) }
+        .onChange(of:s.generation) { enroll = false; recovery = false }
     }
-    @ViewBuilder private var protection: some View {
-            Section {
-                LabeledContent("Touch ID", value: s.box == nil ? "保险箱已锁定" : s.biometric ? "已启用" : "未启用")
-                if s.box == nil {
-                    Text("请先用主密码解锁保险箱，再配置指纹。")
-                } else {
-                    if let problem = Finger.problem { Text(problem).foregroundStyle(.secondary) }
-                    HStack {
-                        Button(s.biometric ? "重新验证并配置" : "验证指纹并启用") { s.configureTouch() }
-                            .disabled(Finger.problem != nil)
-                        if s.biometric { Button("关闭指纹解锁") { s.configureTouch(remove:true) } }
-                    }.disabled(s.busy)
-                    if !s.touchStatus.isEmpty { Text(s.touchStatus) }
+    private var preset:String {
+        if s.box == nil { return "已锁定" }
+        switch (minutes, seconds, s.rule.days, lockWhenHidden) {
+        case (60,60,0,false): return "方便"
+        case (5,30,7,false): return "均衡"
+        case (1,10,1,true): return "严格"
+        default: return "自定"
+        }
+    }
+    private func apply(_ idle:Int,_ clear:Int,_ days:Int,_ hide:Bool) {
+        guard s.setInterval(days) else { return }
+        minutes = idle
+        seconds = clear
+        lockWhenHidden = hide
+        s.tick()
+    }
+    private func method(mac:Bool) -> some View {
+        let active = mac ? s.macUnlock : s.biometric
+        let problem = Finger.issue(mac:mac)
+        return HStack {
+            Toggle(mac ? "使用 Mac 密码解锁" : "使用触控 ID 解锁",isOn:Binding(get:{ active },set:{ enabled in
+                if enabled { useMac = mac; enroll = true }
+                else { s.configureTouch(remove:true,mac:mac) }
+            })).toggleStyle(.checkbox).disabled(!active && problem != nil)
+            Spacer()
+            if active {
+                Button("重新配置") { useMac = mac; enroll = true }.disabled(problem != nil)
+            } else if problem != nil { Text("不可用").foregroundStyle(.secondary).help(problem ?? "") }
+        }
+    }
+    @ViewBuilder private var protection:some View {
+        Section {
+            HStack {
+                VStack(alignment:.leading,spacing:4) {
+                    Text("应用解锁预设 · " + preset).font(.headline)
+                    Text(s.slot.name).foregroundStyle(.secondary).lineLimit(1)
                 }
-            } header: { Label("指纹解锁",systemImage:"touchid") }
-            footer: { Text("启用后，打开此保险箱时优先使用 Touch ID。本机所有已登记指纹均可解锁。指纹变化后请使用主密码重新配置。") }
-            Section {
-                Picker("闲置后锁定",selection:$minutes) {
-                    ForEach(Privacy.minutes,id:\.self) { n in Text("\(n) 分钟").tag(n) }
+                Spacer()
+                Menu("选择预设") {
+                    Button("方便 · 闲置 1 小时，不定期要求主密码") { apply(60,60,0,false) }
+                    Button("均衡 · 闲置 5 分钟，每 7 天验证") { apply(5,30,7,false) }
+                    Button("严格 · 闲置 1 分钟，每天验证，隐藏即锁") { apply(1,10,1,true) }
+                }.fixedSize().disabled(s.box == nil || s.busy || s.syncing || s.updating)
+            }
+        } footer: { Text("解锁方式与主密码周期仅限本机当前保险箱及其浏览器扩展。自动锁定和剪贴板设置适用于本机所有保险箱。") }
+        Section {
+            if s.box == nil {
+                Text("请先解锁保险箱，再配置解锁方式和主密码周期。").foregroundStyle(.secondary)
+            } else {
+                method(mac:false)
+                method(mac:true)
+                Picker("要求输入主密码",selection:Binding(get:{ s.rule.days },set:{ _ = s.setInterval($0) })) {
+                    Text("每次解锁").tag(-1)
+                    ForEach([1,7,14,30],id:\.self) { days in Text("每 \(days) 天").tag(days) }
+                    Text("不定期要求").tag(0)
                 }
-                Picker("复制后清除",selection:$seconds) {
-                    ForEach(Privacy.seconds,id:\.self) { n in Text("\(n) 秒").tag(n) }
+                if !s.rule.allows() {
+                    Text("下次解锁需输入主密码，设备解锁与指纹恢复将暂停。").foregroundStyle(.orange)
                 }
-            } header: { Label("自动保护",systemImage:"timer") }
-            footer: { Text("锁定时立即清理本应用复制的内容。之后复制的其他内容会保留。") }
+                if !s.touchStatus.isEmpty { Text(s.touchStatus).font(.callout) }
+                Button("制作应急备份或演练恢复…") { recovery = true }.buttonStyle(.link)
+            }
+        } header: { Label("解锁",systemImage:"touchid") }
+        footer: { Text("优先使用触控 ID。更换指纹后请重新配置。请妥善保管主密码及应急备份，KongPass 无法代您找回主密码。") }
+        .disabled(s.busy || s.syncing || s.updating)
+        Section {
+            LabeledContent("锁屏、睡眠或切换用户时锁定") { Label("始终开启",systemImage:"checkmark.shield.fill").foregroundStyle(Ink.jade) }
+            Toggle("隐藏 KongPass 时锁定",isOn:$lockWhenHidden).toggleStyle(.checkbox)
+            Picker("应用闲置后锁定",selection:$minutes) {
+                ForEach(Privacy.minutes,id:\.self) { n in Text(n == 60 ? "1 小时" : "\(n) 分钟").tag(n) }
+            }
+            Picker("复制后清除剪贴板",selection:$seconds) {
+                ForEach(Privacy.seconds,id:\.self) { n in Text("\(n) 秒").tag(n) }
+            }
+        } header: { Label("自动锁定",systemImage:"timer") }
+        footer: { Text("按 ⌘L 可立即锁定。锁定时清除 KongPass 复制的内容，保留您随后复制的其他内容。") }
+    }
+    @ViewBuilder private var privacy:some View {
             Section {
                 Toggle("记住本次解锁的搜索",isOn:$s.keepSearches)
                 Button("清空最近搜索") { s.clearSearches() }.disabled(s.searches.entries.isEmpty)
@@ -105,5 +169,28 @@ struct Preferences: View {
                 if !updates.status.isEmpty { Text(updates.status) }
             } header: { Label("软件更新",systemImage:"arrow.triangle.2.circlepath") }
             footer: { Text("仅向 GitHub 请求版本及安装包。安装前会请求确认并锁定保险箱。") }
+    }
+}
+
+private struct Enrollment:View {
+    @ObservedObject var s:Store
+    let mac:Bool
+    @State private var password = ""
+    @Environment(\.dismiss) private var dismiss
+    var body:some View {
+        VStack(alignment:.leading,spacing:16) {
+            Label(mac ? "配置 Mac 密码解锁" : "配置触控 ID 解锁",systemImage:mac ? "desktopcomputer" : "touchid").font(.title2)
+            Text(mac ? "知道此 Mac 用户登录密码的人将能解锁当前保险箱。Mac 密码仅在系统验证窗口中输入。" : "本机当前登记的所有指纹都将能解锁此保险箱。")
+            SecureField("保险箱主密码",text:$password).textFieldStyle(.roundedBorder)
+            HStack {
+                Spacer()
+                Button("取消") { password = ""; dismiss() }.keyboardShortcut(.cancelAction)
+                Button("继续验证") {
+                    s.configureTouch(mac:mac,password:password)
+                    password = ""
+                    dismiss()
+                }.keyboardShortcut(.defaultAction).disabled(password.isEmpty || s.busy || s.box == nil)
+            }
+        }.padding(24).frame(width:410)
     }
 }

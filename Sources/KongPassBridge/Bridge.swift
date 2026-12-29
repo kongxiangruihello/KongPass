@@ -113,17 +113,27 @@ private struct Step {
     ask.accessoryView = input
     ask.addButton(withTitle:"解锁")
     ask.addButton(withTitle:"取消")
-    if Finger.enabled(salt,in:slot.folder) { ask.addButton(withTitle:"使用 Touch ID") }
+    let allowed = DeviceRule.read(salt,in:slot.folder).allows()
+    let touch = allowed && Finger.enabled(salt,in:slot.folder)
+    let mac = allowed && Finger.enabled(salt,in:slot.folder,mac:true)
+    if !allowed { ask.informativeText += "\n本次需要保险箱主密码。" }
+    if touch { ask.addButton(withTitle:"使用 Touch ID") }
+    if mac { ask.addButton(withTitle:"使用 Mac 密码") }
     ask.window.initialFirstResponder = input
     let key: Box
-    switch ask.runModal() {
+    let choice = ask.runModal()
+    switch choice {
     case .alertFirstButtonReturn: key = try Box.derive(input.stringValue,salt:salt)
-    case .alertThirdButtonReturn: key = try Finger.unlock(salt,in:slot.folder)
+    case .alertThirdButtonReturn where touch: key = try Finger.unlock(salt,in:slot.folder)
+    case _ where mac && choice.rawValue == NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + (touch ? 3 : 2):
+        key = try Finger.unlock(salt,in:slot.folder,mac:true)
     default: throw Failure.invalid
     }
     input.stringValue = ""
     guard !Projection.active(), start.duration(to:.now) < .seconds(60) else { throw Failure.invalid }
-    let matches = try mode.candidates(key.open(bytes),site:site)
+    let items = try key.open(bytes)
+    if choice == .alertFirstButtonReturn { DeviceRule.recordMaster(salt,in:slot.folder) }
+    let matches = try mode.candidates(items,site:site)
     guard !Projection.active(), start.duration(to:.now) < .seconds(60) else { throw Failure.invalid }
     let prompt = NSAlert()
     prompt.messageText = mode.title + " · " + site.origin

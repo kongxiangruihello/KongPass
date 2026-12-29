@@ -44,13 +44,14 @@ struct KongPass: App {
             AccessPanel(s:store)
         }.windowStyle(.hiddenTitleBar).windowResizability(.contentSize).defaultPosition(.center).windowLevel(.floating)
         MenuBarExtra { Tray(s:store) } label: {
-            HStack { Image(systemName:"lock.shield"); ClipClock(s:store,compact:true) }
+            HStack { Image(nsImage:AppBadge.menu).renderingMode(.original).accessibilityLabel("KongPass"); ClipClock(s:store,compact:true) }
         }.menuBarExtraStyle(.window)
         Settings { Preferences(s: store, updates: updates) }
     }
 }
 
 struct Root: View {
+    @AppStorage("lockWhenHidden") private var lockWhenHidden = false
     @ObservedObject var store: Store
     @Environment(\.openWindow) private var openWindow
     @State private var monitor: Any?
@@ -83,6 +84,9 @@ struct Root: View {
         .onDisappear { if let monitor { NSEvent.removeMonitor(monitor) } }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in store.tick() }
         .onReceive(Timer.publish(every:60,on:.main,in:.common).autoconnect()) { _ in store.tick(); store.scheduledBackup(); store.checkFolder() }
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didHideNotification)) { _ in
+            if lockWhenHidden { store.lock() }
+        }
         .onReceive(workspace.publisher(for: NSWorkspace.willSleepNotification)) { _ in store.lock() }
         .onReceive(workspace.publisher(for: NSWorkspace.screensDidSleepNotification)) { _ in store.lock() }
         .onReceive(workspace.publisher(for: NSWorkspace.sessionDidResignActiveNotification)) { _ in store.lock() }
@@ -101,6 +105,8 @@ struct Gate: View {
     @State private var confirm = false
     @State private var rescue = false
     @State private var canTouch = false
+    @State private var canMac = false
+    @State private var requiresMaster = false
     @Environment(\.controlActiveState) private var windowState
     @FocusState private var passwordFocused: Bool
     private var touchFirst: Bool { canTouch && !creating && s.restore == nil }
@@ -138,7 +144,15 @@ struct Gate: View {
                     s.authenticate("", touch:true)
                 }.buttonStyle(.borderedProminent).tint(Ink.jade)
                     .keyboardShortcut(pass.isEmpty ? KeyboardShortcut.defaultAction : nil)
-                Text("或使用主密码").font(.caption).foregroundStyle(.secondary)
+            }
+            if canMac && !creating && s.restore == nil {
+                Button("使用 Mac 密码解锁",systemImage:"desktopcomputer") {
+                    pass = ""
+                    s.authenticate("",touch:true,mac:true)
+                }
+            }
+            if requiresMaster && !creating && s.restore == nil {
+                Text("根据安全设置，本次请使用保险箱主密码。").font(.caption).foregroundStyle(.secondary)
             }
             SecureField(s.restore == nil ? "主密码" : "备份对应的主密码", text: $pass)
                 .focused($passwordFocused)
@@ -193,7 +207,7 @@ struct Gate: View {
                 }.buttonStyle(.link)
             }
             if s.busy { ProgressView().controlSize(.small) }
-            Text("4.8.1 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("4.9.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:316).padding(26)
                 .paperPanel(20)
                 .shadow(color:.black.opacity(0.07),radius:18,y:8)
@@ -201,11 +215,13 @@ struct Gate: View {
         }
         }
         .onAppear {
-            canTouch = false
+            canTouch = false; canMac = false; requiresMaster = false
             if let handle = try? FileHandle(forReadingFrom: s.file) {
                 defer { try? handle.close() }
                 if let header = try? handle.read(upToCount: 52), let salt = try? Box.getSalt(header) {
-                    canTouch = Finger.enabled(salt,in:s.slot.folder)
+                    requiresMaster = !DeviceRule.read(salt,in:s.slot.folder).allows()
+                    canTouch = !requiresMaster && Finger.enabled(salt,in:s.slot.folder)
+                    canMac = !requiresMaster && Finger.enabled(salt,in:s.slot.folder,mac:true)
                 }
             }
             beginUnlock()

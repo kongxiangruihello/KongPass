@@ -60,6 +60,13 @@ import VaultCore
             return item
         }
         for mode in [ColorScheme.light, .dark] {
+            let fixture = Store()
+            fixture.box = Box(salt:Data(repeating:7,count:16),key:SymmetricKey(size:.bits256))
+            let panel = NSHostingView(rootView:Preferences(s:fixture,updates:Updates()).environment(\.colorScheme,mode))
+            precondition(panel.fittingSize == NSSize(width:790,height:654))
+            precondition(AppBadge.menu.size == NSSize(width:20,height:20))
+            precondition(!AppBadge.menu.isTemplate)
+            print("Security panel and menu icon sizing passed for \(mode)")
             let sync = NSHostingView(rootView:SyncView(s:store).environment(\.colorScheme,mode))
             let recovery = NSHostingView(rootView:RecoveryView(s:store,done:{ _ in }).environment(\.colorScheme,mode))
             precondition(sync.fittingSize.width > 0 && recovery.fittingSize.height > 0)

@@ -182,6 +182,21 @@ import VaultCore
         guard box == nil, restore == nil, !busy, !presenting, !syncing, !updating else { return }
         unlockRequest = UUID()
     }
+    @Published var macUnlock = false
+    @Published var rule = DeviceRule()
+    func setInterval(_ days:Int) -> Bool {
+        guard let box, !busy, !updating, !syncing else { return false }
+        var next = DeviceRule.read(box.salt,in:base)
+        next.days = days
+        if next.verified == nil { next.verified = masterTime }
+        do {
+            try next.save(box.salt,in:base)
+            rule = next
+            touchStatus = ""
+            return true
+        } catch { touchStatus = "未能保存解锁设置，请检查文件权限。"; return false }
+    }
+    private var masterTime:Date?
     @Published var biometric = false
     private(set) var snapshot: Data? { didSet { lastOrganization = nil } }
     private var lastOrganization:(label:String,before:Data)?
@@ -277,12 +292,13 @@ import VaultCore
             UserDefaults.standard.removeObject(forKey:patternKey(box))
             UserDefaults.standard.set(updatedRules,forKey:folderKey(plan.newBox))
             UserDefaults.standard.removeObject(forKey:folderKey(box))
+            try? FileManager.default.removeItem(at:Finger.file(box.salt,in:base,mac:true))
             let oldTouch = Finger.file(box.salt,in:base)
             if Finger.enabled(box.salt,in:base) { try? FileManager.default.removeItem(at:oldTouch) }
             UserDefaults.standard.removeObject(forKey:syncKey(box))
             lock()
-            gateNotice = "改密成功。请用新密码解锁，重新配置指纹、自动备份和同步。"
-            if Finger.enabled(box.salt,in:base) { gateNotice += "旧指纹配置未能移除，仍可能用于恢复的旧库。" }
+            gateNotice = "改密成功。请用新密码解锁，重新配置设备解锁、自动备份和同步。"
+            if Finger.enabled(box.salt,in:base) || Finger.enabled(box.salt,in:base,mac:true) { gateNotice += "旧设备解锁配置未能移除，仍可能用于恢复的旧库。" }
             return true
         } catch { return false }
     }
@@ -357,6 +373,9 @@ import VaultCore
         patterns = []
         catalog = Catalog([])
         biometric = false
+        macUnlock = false
+        masterTime = nil
+        rule = DeviceRule()
         touchStatus = ""
         busy = saving
         restore = nil
@@ -405,8 +424,8 @@ import VaultCore
         notice = s
         DispatchQueue.main.asyncAfter(deadline: .now()+3) { if self.notice == s { self.notice = "" } }
     }
-    func authenticate(_ pass: String, touch: Bool = false, creating: Bool = false, verifyOnly: Bool = false) {
-        guard !presenting, !touch || (restore == nil && !creating && !verifyOnly) else { return }
+    func authenticate(_ pass: String, touch: Bool = false, mac:Bool = false, creating: Bool = false, verifyOnly: Bool = false) {
+        guard !presenting, !mac || touch, !touch || (restore == nil && !creating && !verifyOnly) else { return }
         guard !updating, !busy, !syncing, box == nil, !creating || pass.count >= 12 else { return }
         busy = true
         let token = UUID()
@@ -439,7 +458,7 @@ import VaultCore
                     }
                     let bytes = try Disk.read(source ?? local)
                     let salt = try Box.getSalt(bytes)
-                    let b = try touch ? Finger.unlock(salt,in:local.deletingLastPathComponent()) : Box.derive(pass, salt: salt)
+                    let b = try touch ? Finger.unlock(salt,in:local.deletingLastPathComponent(),mac:mac) : Box.derive(pass, salt: salt)
                     let items = try b.open(bytes)
                     if source != nil { try Health.validateAttachments(items) }
                     return (b,Catalog(items),bytes)
@@ -475,6 +494,10 @@ import VaultCore
                 gateNotice = ""
                 snapshot = bytes
                 catalog = records
+                masterTime = touch ? nil : Date()
+                if !touch { DeviceRule.recordMaster(b.salt,in:base) }
+                rule = DeviceRule.read(b.salt,in:base)
+                macUnlock = Finger.enabled(b.salt,in:base,mac:true)
                 biometric = Finger.enabled(b.salt,in:base)
                 restore = nil
                 last = ProcessInfo.processInfo.systemUptime
@@ -525,7 +548,7 @@ import VaultCore
                 guard token == operation else { return }
                 busy = false
                 if touch {
-                    gateNotice = "Touch ID 未完成解锁。可重试或输入主密码。"
+                    gateNotice = "设备验证未完成或已到期，请使用主密码。"
                 } else {
                     self.error = "无法打开或保存保险箱，请检查主密码、文件和写入权限。"
                 }
@@ -651,29 +674,35 @@ import VaultCore
             return false
         }
     }
-    func configureTouch(remove: Bool = false) {
-        guard let box, !busy else { return }
+    func configureTouch(remove:Bool = false, mac:Bool = false, password:String = "") {
+        guard let box, !busy, !syncing, !updating else { return }
         let token = operation
+        let destination = Finger.file(box.salt,in:base,mac:mac)
+        let name = mac ? "Mac 密码" : "Touch ID"
         busy = true
         touchStatus = ""
         Task {
+            defer { if operation == token { busy = false } }
             do {
                 if remove {
-                    try FileManager.default.removeItem(at: Finger.file(box.salt,in:base))
-                    biometric = false
-                    touchStatus = "已关闭本机指纹解锁。"
+                    try FileManager.default.removeItem(at:destination)
                 } else {
-                    let record = try await Task.detached { try Finger.make(box) }.value
+                    let valid = try await Task.detached { try Box.derive(password,salt:box.salt).key == box.key }.value
                     guard token == operation else { return }
-                    try record.write(to: Finger.file(box.salt,in:base), options: .atomic)
-                    biometric = true
-                    touchStatus = "指纹验证成功。锁定保险箱后即可使用 Touch ID。"
+                    guard valid else { touchStatus = "主密码不正确，原设置未改变。"; return }
+                    let record = try await Task.detached { try Finger.make(box,mac:mac) }.value
+                    guard token == operation else { return }
+                    try record.write(to:destination,options:.atomic)
+                    DeviceRule.recordMaster(box.salt,in:base)
+                    masterTime = Date()
+                    rule = DeviceRule.read(box.salt,in:base)
                 }
+                if mac { macUnlock = !remove } else { biometric = !remove }
+                touchStatus = (remove ? "已关闭" : "已启用") + name + "解锁。"
             } catch {
                 guard token == operation else { return }
-                touchStatus = Finger.problem ?? "操作未完成，原设置未改变。请重试或使用主密码。"
+                touchStatus = "未能更改" + name + "解锁。请检查系统支持和授权，原设置未改变。"
             }
-            busy = false
         }
     }
     func importAccounts(_ incoming:[Item]) async -> Bool {

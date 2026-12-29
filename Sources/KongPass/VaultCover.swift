@@ -74,13 +74,26 @@ struct Dial: View {
     }
 }
 
+@MainActor enum AppBadge {
+    static let artwork:NSImage = {
+        if let url = Bundle.main.url(forResource:"KongPass",withExtension:"icns"),
+           let icon = NSImage(contentsOf:url) { return icon }
+        return NSApp.applicationIconImage
+    }()
+    static let menu:NSImage = {
+        let icon = artwork.copy() as! NSImage
+        icon.size = NSSize(width:20,height:20)
+        icon.isTemplate = false
+        return icon
+    }()
+}
+
 struct KeyTile:View {
     let side:CGFloat
     var body:some View {
-        Image(systemName:"key.fill").font(.system(size:side*0.56,weight:.bold))
-            .foregroundStyle(.white).frame(width:side,height:side)
-            .background(Ink.blueTile,in:RoundedRectangle(cornerRadius:side*0.26))
-            .accessibilityHidden(true)
+        Image(nsImage:AppBadge.artwork).renderingMode(.original)
+            .resizable().interpolation(.high).scaledToFit()
+            .frame(width:side,height:side).accessibilityHidden(true)
     }
 }
 
