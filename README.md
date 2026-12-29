@@ -4,6 +4,8 @@ macOS 15 及以上的本地密码保险箱。保险箱可离线使用。测试�
 
 ## 4.6.0 登录提示与复制响应
 
+[下载 KongPass-4.6.0.zip](https://github.com/kongxiangruihello/KongPass/releases/download/v4.6.0/KongPass-4.6.0.zip) · [发布页及校验文件](https://github.com/kongxiangruihello/KongPass/releases/tag/v4.6.0)
+
 - 在设置中重新配置浏览器扩展，前往 Chrome 或 Edge 扩展管理页重新加载 4.3.0，并刷新原网页。首次使用在 HTTPS 登录页按 ⇧⌘K，选择「在此网站开启输入框提示」并授权。
 - 已授权网站出现可识别的登录框后，右侧自动显示深蓝金钥匙。聚焦输入框会展开提示，Esc 收起。点击后在本机验证并选择账户，网页不会自动提交。仅支持顶层同源登录表单。
 - 复制时减少剪贴板清空、全窗口刷新和访问记录写入等待。仍保留超时、锁定清除及连续复制检查。

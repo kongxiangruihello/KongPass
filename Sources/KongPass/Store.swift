@@ -481,18 +481,27 @@ import VaultCore
                 biometric = Finger.enabled(b.salt,in:base)
                 restore = nil
                 last = ProcessInfo.processInfo.systemUptime
-                if let data = UserDefaults.standard.data(forKey:folderKey(b)) {
-                    do { folders = try b.openFolders(data) }
+                if let raw = UserDefaults.standard.object(forKey:folderKey(b)) {
+                    do {
+                        guard let bytes = raw as? Data else { throw Failure.invalid }
+                        folders = try b.openFolders(bytes)
+                    }
                     catch { foldersUnavailable = true; folders = []; self.error = "智能分类读取失败，已保留原配置并暂停覆盖与改密。" }
                 } else { folders = [] }
-                if let data = UserDefaults.standard.data(forKey:patternKey(b)) {
-                    do { patterns = try b.openPatterns(data) }
+                if let raw = UserDefaults.standard.object(forKey:patternKey(b)) {
+                    do {
+                        guard let bytes = raw as? Data else { throw Failure.invalid }
+                        patterns = try b.openPatterns(bytes)
+                    }
                     catch { patternsUnavailable = true; patterns = []; self.error = "本机模板读取失败，已保留原配置并暂停覆盖与改密。" }
                 } else { patterns = [] }
                 review = ReviewPlan()
                 reviewUnavailable = false
-                if let bytes = UserDefaults.standard.data(forKey:reviewKey(b)) {
-                    do { review = try b.openReview(bytes) }
+                if let raw = UserDefaults.standard.object(forKey:reviewKey(b)) {
+                    do {
+                        guard let bytes = raw as? Data else { throw Failure.invalid }
+                        review = try b.openReview(bytes)
+                    }
                     catch { reviewUnavailable = true; message(removalWarning) }
                 }
                 backupPlan = UserDefaults.standard.data(forKey:planKey(b)).flatMap { try? JSONDecoder().decode(BackupPlan.self,from:$0) }
