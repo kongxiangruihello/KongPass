@@ -1,12 +1,45 @@
 #if DEBUG
 import AppKit
+import CryptoKit
 import SwiftUI
 import VaultCore
 
 @MainActor enum LayoutCheck {
+    private static func checkCopies() {
+        let s = Store()
+        let board = NSPasteboard(name:NSPasteboard.Name("KongPass.tests." + UUID().uuidString))
+        defer { board.releaseGlobally() }
+        s.testBoard = board
+        s.box = Box(salt:Data(repeating:7,count:16),key:SymmetricKey(size:.bits256))
+        var timings = [Double]()
+        for index in 1...40 {
+            let fixture = "fixture-\(index)"
+            let start = ProcessInfo.processInfo.systemUptime
+            s.copy(fixture)
+            timings.append((ProcessInfo.processInfo.systemUptime-start)*1000)
+            precondition(board.string(forType:.string) == fixture)
+            precondition(s.clip?.change == board.changeCount)
+            precondition(board.data(forType:.init("org.nspasteboard.ConcealedType")) != nil)
+        }
+        board.clearContents()
+        board.setString("unrelated",forType:.string)
+        s.tick()
+        precondition(s.clip == nil && board.string(forType:.string) == "unrelated")
+        s.copy("expire",validFor:1)
+        RunLoop.current.run(until:Date().addingTimeInterval(1.2))
+        s.tick()
+        precondition(s.clip == nil && board.string(forType:.string) == nil)
+        s.copy("locked")
+        s.lock()
+        s.copy("blocked")
+        precondition(s.clip == nil && board.string(forType:.string) == nil)
+        timings.sort()
+        print("Clipboard 40 writes passed, ms p50=\(timings[19]) p95=\(timings[37]) max=\(timings[39])")
+    }
     static func run() {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.accessory)
+        checkCopies()
         let store = Store()
         let entries = ["模拟账户 · 统一身份认证中心与教务系统","示例邮件","学习平台","个人资料","资料库"].map { name in
             var item = Item(kind:.login)

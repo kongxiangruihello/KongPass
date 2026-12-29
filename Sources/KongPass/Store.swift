@@ -215,6 +215,12 @@ import VaultCore
             self.error = "无法更改投影模式，请检查保险箱目录权限，并暂停投影。"
         }
     }
+    #if DEBUG
+    var testBoard:NSPasteboard?
+    private var copyBoard:NSPasteboard { testBoard ?? .general }
+    #else
+    private var copyBoard:NSPasteboard { .general }
+    #endif
     let clipboard = ClipboardStatus()
     var clip:ClipSession? { clipboard.session }
 
@@ -229,7 +235,7 @@ import VaultCore
     }
     func finishSequence() {
         tick()
-        guard let clip, let id = clip.account, clip.seconds(NSPasteboard.general.changeCount,now:ProcessInfo.processInfo.systemUptime) > 0,
+        guard let clip, let id = clip.account, clip.seconds(copyBoard.changeCount,now:ProcessInfo.processInfo.systemUptime) > 0,
               box != nil, let row = catalog.item(id), !row.password.isEmpty else { clear(); return }
         copy(row.password)
     }
@@ -296,7 +302,7 @@ import VaultCore
         last = ProcessInfo.processInfo.systemUptime
     }
     func tick() {
-        if let clip, clip.seconds(NSPasteboard.general.changeCount,now:ProcessInfo.processInfo.systemUptime) == 0 { clear() }
+        if let clip, clip.seconds(copyBoard.changeCount,now:ProcessInfo.processInfo.systemUptime) == 0 { clear() }
         if let task = browserTask, !task.valid() {
             browserTask = nil
             if box == nil { gateNotice = "浏览器请求已过期，请重新点击扩展。" }
@@ -365,7 +371,7 @@ import VaultCore
     }
     func clear() {
         Shortcut.shared.cancelSecond()
-        if let clip, NSPasteboard.general.changeCount == clip.change { NSPasteboard.general.clearContents() }
+        if let clip, copyBoard.changeCount == clip.change { copyBoard.clearContents() }
         if clip != nil { clipboard.session = nil }
     }
     func copy(_ value: String, validFor: Int? = nil, followedBy account:UUID? = nil) {
@@ -384,7 +390,7 @@ import VaultCore
             }
         }
         let lifetime = min(clearSeconds,max(1,validFor ?? clearSeconds))
-        let p = NSPasteboard.general
+        let p = copyBoard
         p.prepareForNewContents(with: [.currentHostOnly])
         let entry = NSPasteboardItem()
         guard entry.setData(Data(), forType:.init("org.nspasteboard.ConcealedType")),
