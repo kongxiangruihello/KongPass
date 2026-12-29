@@ -110,8 +110,19 @@ struct Gate: View {
     @Environment(\.controlActiveState) private var windowState
     @FocusState private var passwordFocused: Bool
     private var touchFirst: Bool { canTouch && !creating && s.restore == nil }
+    private func refreshMethods() {
+        guard !s.busy, s.box == nil else { return }
+        canTouch = false; canMac = false; requiresMaster = false
+        guard let handle = try? FileHandle(forReadingFrom:s.file) else { return }
+        defer { try? handle.close() }
+        guard let header = try? handle.read(upToCount:52), let salt = try? Box.getSalt(header) else { return }
+        requiresMaster = !DeviceRule.read(salt,in:s.slot.folder).allows()
+        canTouch = !requiresMaster && Finger.enabled(salt,in:s.slot.folder) && Finger.problem == nil
+        canMac = !requiresMaster && Finger.enabled(salt,in:s.slot.folder,mac:true) && Finger.issue(mac:true) == nil
+    }
     private func beginUnlock() {
         guard windowState == .key, s.unlockRequest != nil else { return }
+        refreshMethods()
         s.unlockRequest = nil
         guard touchFirst, !rescue, !confirm, pass.isEmpty, s.error.isEmpty,
               !s.busy, !s.updating, !s.syncing, !s.presenting, s.box == nil,
@@ -138,6 +149,11 @@ struct Gate: View {
                 Button("取消浏览器请求") { s.browserTask = nil }.buttonStyle(.link)
             }
             Text(s.restore?.lastPathComponent ?? (creating ? "创建本地保险箱" : "解锁保险箱")).font(Ink.heading).foregroundStyle(Ink.type).lineLimit(2)
+            if !s.gateNotice.isEmpty {
+                Label(s.gateNotice,systemImage:"info.circle").font(.callout).foregroundStyle(Ink.type)
+                    .fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity,alignment:.leading)
+                    .padding(10).background(Ink.jade.opacity(0.09),in:RoundedRectangle(cornerRadius:9))
+            }
             if touchFirst {
                 Button("使用 Touch ID 解锁", systemImage:"touchid") {
                     pass = ""
@@ -154,7 +170,10 @@ struct Gate: View {
             if requiresMaster && !creating && s.restore == nil {
                 Text("根据安全设置，本次请使用保险箱主密码。").font(.caption).foregroundStyle(.secondary)
             }
-            SecureField(s.restore == nil ? "主密码" : "备份对应的主密码", text: $pass)
+            if (touchFirst || canMac) && !creating && s.restore == nil {
+                Text("或使用保险箱主密码").font(.caption).foregroundStyle(.secondary)
+            }
+            SecureField(s.restore == nil ? "保险箱主密码" : "备份对应的主密码", text: $pass)
                 .focused($passwordFocused)
             if creating {
                 SecureField("确认主密码", text: $again)
@@ -207,29 +226,23 @@ struct Gate: View {
                 }.buttonStyle(.link)
             }
             if s.busy { ProgressView().controlSize(.small) }
-            Text("4.9.0 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
+            Text("4.9.1 自用版   ·   仅使用模拟数据").font(.caption).foregroundStyle(.secondary)
             }.textFieldStyle(.roundedBorder).frame(width:316).padding(26)
                 .paperPanel(20)
                 .shadow(color:.black.opacity(0.07),radius:18,y:8)
         }.padding(.vertical,24).frame(maxWidth:.infinity,minHeight:bounds.size.height)
         }
         }
-        .onAppear {
-            canTouch = false; canMac = false; requiresMaster = false
-            if let handle = try? FileHandle(forReadingFrom: s.file) {
-                defer { try? handle.close() }
-                if let header = try? handle.read(upToCount: 52), let salt = try? Box.getSalt(header) {
-                    requiresMaster = !DeviceRule.read(salt,in:s.slot.folder).allows()
-                    canTouch = !requiresMaster && Finger.enabled(salt,in:s.slot.folder)
-                    canMac = !requiresMaster && Finger.enabled(salt,in:s.slot.folder,mac:true)
-                }
-            }
-            beginUnlock()
+        .onAppear { refreshMethods(); beginUnlock() }
+        .onChange(of: windowState) {
+            if windowState == .key { refreshMethods(); beginUnlock() }
         }
-        .onChange(of: windowState) { beginUnlock() }
+        .onReceive(Timer.publish(every:30,on:.main,in:.common).autoconnect()) { _ in
+            if windowState == .key && !s.busy { refreshMethods() }
+        }
         .onChange(of: s.unlockRequest) { beginUnlock() }
         .onChange(of: s.busy) {
-            if !s.busy && s.box == nil && touchFirst { passwordFocused = true }
+            if !s.busy && s.box == nil { refreshMethods(); passwordFocused = true }
         }
         .controlSize(.large).disabled(s.busy)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

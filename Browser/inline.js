@@ -11,7 +11,12 @@
     host?.remove();
     card=host=field=tip=mode=null;
   }
+  function cancelRequest() {
+    delete globalThis.kpRequest;
+    globalThis.kpPending?.cancel();
+  }
   function stop() {
+    cancelRequest();
     clear();closeNotice();watch.abort();delete globalThis.kpHints;
     chrome.runtime.onMessage.removeListener(revoke);
   }
@@ -89,6 +94,8 @@
       const title=document.createElement('strong');
       title.textContent=location.hostname;
       subtitle=document.createElement('span');
+      subtitle.setAttribute('role','status');
+      subtitle.setAttribute('aria-live','polite');
       subtitle.textContent=kind==='fill'?'KongPass · 确认后登录，遇验证码停下':'KongPass · 在 Mac 上验证并选择账户';
       info.append(title,subtitle);
       const control=(name,text)=>{
@@ -103,7 +110,7 @@
       close.onclick=e=>{
         if(!e.isTrusted || e.button!==0 || token!==serial) return;
         e.stopPropagation();
-        dismissed=input;clear();
+        dismissed=input;cancelRequest();clear();
       };
       more=control('more','其他登录信息  ▾');
       bar.append(badge,info,login,close);
@@ -123,6 +130,13 @@
         .card .more{font-size:13px;color:#42546a;font-weight:500;border-radius:0 0 20px 20px;padding:5px 21px 7px;margin-top:2px}
         .card button:hover{background:#edf5ff;color:#004da8}
         .card button:disabled{opacity:.6}
+        @media(prefers-color-scheme:dark){
+          .bar,.card button{background:#182434;color:#96c8ff}
+          .bar{border-color:#6cb0ff;outline-color:#182434}
+          .info strong,.card .close{color:#f2f6ff}
+          .info span,.card .more{color:#c4d2e5}
+          .card button:hover{background:#293f59;color:#fff}
+        }
         @media(max-width:380px){.bar{gap:5px;padding:0 8px}.badge{width:30px;height:30px}.info span{font-size:11px}}
       `;
       tip.hidden=true;
@@ -142,11 +156,14 @@
         for(const button of triggers) button.disabled=true;
         const status=text=>{ label.textContent=text; if(subtitle) subtitle.textContent=text; };
         status('请在 KongPass 中验证并选择账户');
+        const request=crypto.randomUUID();
+        globalThis.kpRequest=request;
         try {
-          const response=await send('choose',{login:kind==='fill' && (b===login || b===more),showList:b===more,mode:({otp:'otpFill',register:'prepare',update:'change'})[kind]||kind});
+          const response=await send('choose',{request,login:kind==='fill' && (b===login || b===more),showList:b===more,mode:({otp:'otpFill',register:'prepare',update:'change'})[kind]||kind});
           if(['ok','manual','submitted'].includes(response?.result) && input.form) filled=input.form;
           status(response?.text||'请重新打开 KongPass 扩展');
         } catch {status('请重新加载 KongPass 扩展');}
+        finally { if(globalThis.kpRequest===request) delete globalThis.kpRequest; }
         if(token===serial) timeout=setTimeout(clear,3600);
       };
     }
@@ -157,13 +174,13 @@
   document.addEventListener('click',e=>{
     if(e.isTrusted && !host && e.target===document.activeElement) focus(e.target);
   },{capture:true,signal});
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'){dismissed=field||document.activeElement;clear();}},{capture:true,signal});
+  document.addEventListener('keydown',e=>{if(e.isTrusted && e.key==='Escape'){cancelRequest();dismissed=field||document.activeElement;clear();}},{capture:true,signal});
   document.addEventListener('input',e=>{if(e.isTrusted){filled=null;if(e.target===field){dismissed=field;clear();}}},{capture:true,signal});
   for(const name of ['resize','scroll']) window.addEventListener(name,()=>{
     if(host){cancelAnimationFrame(frame);frame=requestAnimationFrame(place);} else refresh();
   },{capture:true,signal});
-  window.addEventListener('pagehide',clear,{signal});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)clear();else refresh();},{signal});
+  window.addEventListener('pagehide',()=>{cancelRequest();clear();},{signal});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){cancelRequest();clear();}else refresh();},{signal});
   let notification,noticeTimer,noticeUntil=0;
   function closeNotice() {
     clearTimeout(noticeTimer);

@@ -114,13 +114,14 @@ private struct Step {
     ask.addButton(withTitle:"解锁")
     ask.addButton(withTitle:"取消")
     let allowed = DeviceRule.read(salt,in:slot.folder).allows()
-    let touch = allowed && Finger.enabled(salt,in:slot.folder)
-    let mac = allowed && Finger.enabled(salt,in:slot.folder,mac:true)
+    let touch = allowed && Finger.enabled(salt,in:slot.folder) && Finger.problem == nil
+    let mac = allowed && Finger.enabled(salt,in:slot.folder,mac:true) && Finger.issue(mac:true) == nil
     if !allowed { ask.informativeText += "\n本次需要保险箱主密码。" }
     if touch { ask.addButton(withTitle:"使用 Touch ID") }
     if mac { ask.addButton(withTitle:"使用 Mac 密码") }
     ask.window.initialFirstResponder = input
     let key: Box
+    defer { input.stringValue = "" }
     let choice = ask.runModal()
     switch choice {
     case .alertFirstButtonReturn: key = try Box.derive(input.stringValue,salt:salt)
@@ -146,6 +147,10 @@ private struct Step {
     guard let (selection,follow) = chooseAccount(matches,site:site,slot:slot,mode:mode,anchor:anchor,allow:allow,showList:showList,login:login),
           !Projection.active(), start.duration(to:.now) < .seconds(60), authorized(), !slot.archived,
           try Disk.read(path) == bytes, site.accepts(selection) else { throw Failure.invalid }
+    if choice != .alertFirstButtonReturn {
+        let usedMac = mac && (!touch || choice != .alertThirdButtonReturn)
+        guard DeviceRule.read(salt,in:slot.folder).allows(), Finger.enabled(salt,in:slot.folder,mac:usedMac) else { throw Failure.invalid }
+    }
     var response = try mode.response(selection,site:site)
     if login && mode == .fill { response["submit"] = "confirmed" }
     if follow, let grant = FillContinuation(site:site,mode:mode,item:selection,now:ProcessInfo.processInfo.systemUptime) {

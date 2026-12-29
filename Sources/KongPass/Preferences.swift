@@ -9,8 +9,12 @@ struct Preferences: View {
     @AppStorage("clearSeconds") private var seconds = 30
     @AppStorage("quickKey") private var shortcut = 0
     @AppStorage("lockWhenHidden") private var lockWhenHidden = false
-    @State private var enroll = false
-    @State private var useMac = false
+    private enum Method:String,Identifiable {
+        case touch, mac
+        var id:String { rawValue }
+    }
+    @State private var enrollment:Method?
+    @Environment(\.controlActiveState) private var activeWindow
     @State private var recovery = false
     @State private var conflict = false
     @State private var tab = 0
@@ -53,9 +57,11 @@ struct Preferences: View {
                 }.formStyle(.grouped).scrollContentBackground(.hidden).id(tab)
             }
         }.background(Ink.page).tint(Ink.jade).frame(width:790,height:654)
-        .sheet(isPresented:$enroll) { Enrollment(s:s,mac:useMac) }
+        .sheet(item:$enrollment) { method in Enrollment(s:s,mac:method == .mac) }
+        .onAppear { s.refreshDeviceRule() }
+        .onChange(of:activeWindow) { if activeWindow == .key { s.refreshDeviceRule() } }
         .sheet(isPresented:$recovery) { EmergencyView(s:s) }
-        .onChange(of:s.generation) { enroll = false; recovery = false }
+        .onChange(of:s.generation) { enrollment = nil; recovery = false }
     }
     private var preset:String {
         if s.box == nil { return "已锁定" }
@@ -78,12 +84,12 @@ struct Preferences: View {
         let problem = Finger.issue(mac:mac)
         return HStack {
             Toggle(mac ? "使用 Mac 密码解锁" : "使用触控 ID 解锁",isOn:Binding(get:{ active },set:{ enabled in
-                if enabled { useMac = mac; enroll = true }
+                if enabled { enrollment = mac ? .mac : .touch }
                 else { s.configureTouch(remove:true,mac:mac) }
             })).toggleStyle(.checkbox).disabled(!active && problem != nil)
             Spacer()
             if active {
-                Button("重新配置") { useMac = mac; enroll = true }.disabled(problem != nil)
+                Button("重新配置") { enrollment = mac ? .mac : .touch }.disabled(problem != nil)
             } else if problem != nil { Text("不可用").foregroundStyle(.secondary).help(problem ?? "") }
         }
     }
@@ -96,7 +102,7 @@ struct Preferences: View {
                 }
                 Spacer()
                 Menu("选择预设") {
-                    Button("方便 · 闲置 1 小时，不定期要求主密码") { apply(60,60,0,false) }
+                    Button("方便 · 闲置 1 小时，不设主密码周期") { apply(60,60,0,false) }
                     Button("均衡 · 闲置 5 分钟，每 7 天验证") { apply(5,30,7,false) }
                     Button("严格 · 闲置 1 分钟，每天验证，隐藏即锁") { apply(1,10,1,true) }
                 }.fixedSize().disabled(s.box == nil || s.busy || s.syncing || s.updating)
@@ -111,11 +117,19 @@ struct Preferences: View {
                 Picker("要求输入主密码",selection:Binding(get:{ s.rule.days },set:{ _ = s.setInterval($0) })) {
                     Text("每次解锁").tag(-1)
                     ForEach([1,7,14,30],id:\.self) { days in Text("每 \(days) 天").tag(days) }
-                    Text("不定期要求").tag(0)
+                    Text("不设周期").tag(0)
                 }
-                if !s.rule.allows() {
-                    Text("下次解锁需输入主密码，设备解锁与指纹恢复将暂停。").foregroundStyle(.orange)
-                }
+                TimelineView(.periodic(from:.now,by:30)) { context in
+                    if !s.rule.allows(at:context.date) {
+                        Label("下次解锁需输入主密码，设备解锁与指纹恢复暂停。",systemImage:"lock.fill").foregroundStyle(.orange)
+                    } else if !s.biometric && !s.macUnlock {
+                        Text("当前只使用保险箱主密码。").foregroundStyle(.secondary)
+                    } else if let date = s.rule.deadline {
+                        LabeledContent("下次要求主密码",value:date.formatted(date:.abbreviated,time:.shortened))
+                    } else {
+                        Text("每次解锁仍需通过已启用的设备验证或输入主密码。").foregroundStyle(.secondary)
+                    }
+                }.font(.callout)
                 if !s.touchStatus.isEmpty { Text(s.touchStatus).font(.callout) }
                 Button("制作应急备份或演练恢复…") { recovery = true }.buttonStyle(.link)
             }
@@ -142,6 +156,11 @@ struct Preferences: View {
             footer: { Text("默认关闭。仅在内存中保留最近 8 条确认过的搜索词，关闭或锁定即清空。") }
     }
     @ViewBuilder private var connections: some View {
+            Section {
+                Label("登录卡片 · 确认后尝试提交一次",systemImage:"person.crop.circle.badge.checkmark")
+                Label("输入框钥匙与扩展面板 · 仅填写",systemImage:"key")
+            } header: { Text("网页登录") }
+            footer: { Text("遇到验证码、分步登录或无法确认的按钮时请手动继续。验证期间按 Esc 或关闭网页卡片可取消填表。") }
             BrowserSettings()
             Section {
                 Picker("全局快速访问",selection:Binding(get:{ shortcut },set:{ n in

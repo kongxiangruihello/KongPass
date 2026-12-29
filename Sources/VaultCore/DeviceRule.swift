@@ -15,6 +15,17 @@ public struct DeviceRule: Codable {
         let age = now.timeIntervalSince(verified)
         return age >= 0 && age < Double(days)*86400
     }
+    public var deadline:Date? {
+        guard days > 0, Self.choices.contains(days) else { return nil }
+        return verified?.addingTimeInterval(Double(days)*86400)
+    }
+    public func changing(to interval:Int, lastMaster:Date?, now:Date = Date()) -> Self {
+        let recent = [verified,lastMaster].compactMap { $0 }.filter { $0 <= now }.max()
+        return Self(days:interval,verified:recent)
+    }
+    public func afterPasswordChange(at now:Date = Date()) -> Self {
+        Self(days:days,verified:now)
+    }
     private static func url(_ salt:Data,_ folder:URL) -> URL {
         Finger.file(salt,in:folder).deletingPathExtension().appendingPathExtension("policy")
     }
@@ -30,10 +41,29 @@ public struct DeviceRule: Codable {
         guard Self.choices.contains(days) else { throw Failure.invalid }
         try JSONEncoder().encode(self).write(to:Self.url(salt,folder),options:.atomic)
     }
+    // Serialize the app and native helper so a verification cannot restore an old interval.
+    private static func update(_ salt:Data,in folder:URL,edit:@escaping (Self)->Self?) throws -> Self {
+        let path = url(salt,folder)
+        var error:NSError?
+        var output:Result<Self,Error> = .failure(Failure.invalid)
+        NSFileCoordinator(filePresenter:nil).coordinate(writingItemAt:path,options:[],error:&error) { _ in
+            output = Result {
+                let rule = read(salt,in:folder)
+                guard let next = edit(rule) else { return rule }
+                try next.save(salt,in:folder)
+                return next
+            }
+        }
+        if let error { throw error }
+        return try output.get()
+    }
+    public static func set(_ days:Int, salt:Data, in folder:URL, lastMaster:Date?) throws -> Self {
+        try update(salt,in:folder) { $0.changing(to:days,lastMaster:lastMaster) }
+    }
     public static func recordMaster(_ salt:Data,in folder:URL) {
-        var rule = read(salt,in:folder)
-        guard rule.days > 0 else { return }
-        rule.verified = Date()
-        try? rule.save(salt,in:folder)
+        _ = try? update(salt,in:folder) { rule in
+            guard rule.days > 0 else { return nil }
+            return Self(days:rule.days,verified:Date())
+        }
     }
 }

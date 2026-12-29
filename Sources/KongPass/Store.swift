@@ -186,15 +186,17 @@ import VaultCore
     @Published var rule = DeviceRule()
     func setInterval(_ days:Int) -> Bool {
         guard let box, !busy, !updating, !syncing else { return false }
-        var next = DeviceRule.read(box.salt,in:base)
-        next.days = days
-        if next.verified == nil { next.verified = masterTime }
         do {
-            try next.save(box.salt,in:base)
-            rule = next
+            rule = try DeviceRule.set(days,salt:box.salt,in:base,lastMaster:masterTime)
+            cancelBrowserAccess()
             touchStatus = ""
             return true
         } catch { touchStatus = "未能保存解锁设置，请检查文件权限。"; return false }
+    }
+    func refreshDeviceRule() {
+        guard let box, !busy else { return }
+        let current = DeviceRule.read(box.salt,in:base)
+        if rule.days != current.days || rule.verified != current.verified { rule = current }
     }
     private var masterTime:Date?
     @Published var biometric = false
@@ -285,6 +287,11 @@ import VaultCore
             let updatedReview = try plan.newBox.sealReview(review)
             let updatedPatterns = try plan.newBox.sealPatterns(patterns)
             let updatedRules = try plan.newBox.sealFolders(folders)
+            // Stage the local interval before committing the vault with its new salt.
+            let policy = DeviceRule.read(box.salt,in:base)
+            if policy.days != 0 {
+                try policy.afterPasswordChange().save(plan.newBox.salt,in:base)
+            }
             try plan.commit(to:file)
             UserDefaults.standard.set(updatedReview,forKey:reviewKey(plan.newBox))
             UserDefaults.standard.removeObject(forKey:reviewKey(box))
@@ -348,8 +355,11 @@ import VaultCore
         let tag = HMAC<SHA256>.authenticationCode(for:Data(("KongPass.category.v1/" + name).utf8),using:box.key)
         return "folder." + Data(tag).base64EncodedString()
     }
-    func lock() {
+    private func cancelBrowserAccess() {
         DistributedNotificationCenter.default().postNotificationName(Notification.Name("com.kongoffice.KongPass.lock"),object:nil,userInfo:nil,deliverImmediately:true)
+    }
+    func lock() {
+        cancelBrowserAccess()
         resetChecks()
         backupPlan = nil
         backupStatus = ""
@@ -548,7 +558,7 @@ import VaultCore
                 guard token == operation else { return }
                 busy = false
                 if touch {
-                    gateNotice = "设备验证未完成或已到期，请使用主密码。"
+                    gateNotice = mac ? "Mac 密码验证未完成，可重试或输入保险箱主密码。" : "触控 ID 验证未完成，可重试或输入保险箱主密码。"
                 } else {
                     self.error = "无法打开或保存保险箱，请检查主密码、文件和写入权限。"
                 }
@@ -697,6 +707,7 @@ import VaultCore
                     masterTime = Date()
                     rule = DeviceRule.read(box.salt,in:base)
                 }
+                cancelBrowserAccess()
                 if mac { macUnlock = !remove } else { biometric = !remove }
                 touchStatus = (remove ? "已关闭" : "已启用") + name + "解锁。"
             } catch {

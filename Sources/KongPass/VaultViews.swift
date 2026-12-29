@@ -91,7 +91,6 @@ struct WelcomePanel: View {
                 Label("立即锁定    ⌘ L",systemImage:"lock")
             }
             Text("保险箱名称在锁定时可见。建议提前制作应急备份。").font(.callout).foregroundStyle(.secondary)
-            if !s.gateNotice.isEmpty { Text(s.gateNotice).foregroundStyle(.teal) }
         }.frame(width:374,alignment:.leading).tint(Ink.jade)
     }
 }

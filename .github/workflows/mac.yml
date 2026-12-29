@@ -50,7 +50,7 @@ jobs:
           path: dist/*
   publish:
     needs: [verify, browser]
-    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 4.9.0]')
+    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release 4.9.1]')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -60,6 +60,6 @@ jobs:
           name: KongPass
       - run: |
           sha256sum -c SHA256SUMS
-          gh release create v4.9.0 KongPass-4.9.0.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 4.9.0 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。新增安全预设、定期主密码验证、独立的 Mac 密码解锁和隐藏时锁定。统一 Dock、菜单栏与窗口图标。Mac 密码解锁默认关闭，设备验证需在兼容 Mac 上实测。建议升级前导出加密备份。独立签名未配置，仍采用 GitHub 摘要校验。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
+          gh release create v4.9.1 KongPass-4.9.1.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'KongPass 4.9.1 · macOS 测试版' --notes 'macOS 15+，Apple Silicon 与 Intel。改进登录取消、动态验证码识别及重复提交防护，改密后保留主密码验证周期，优化解锁与安全设置。请重新配置并加载扩展 4.4.2。建议升级前导出加密备份。独立签名未配置，仍采用 GitHub 摘要校验。仅临时签名，未经 Apple 公证和独立安全审计。请仅使用测试数据。请保留原有密码库。'
         env:
           GH_TOKEN: ${{ github.token }}

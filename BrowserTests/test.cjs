@@ -204,7 +204,7 @@ console.log('Popup form classification OK');
 async function checkPopup() {
   const html=fs.readFileSync('Browser/popup.html','utf8');
   assert(html.indexOf('src="form.js"')>=0 && html.indexOf('src="form.js"')<html.indexOf('src="popup.js"'));
-  assert.equal(manifest.version,'4.4.1');
+  assert.equal(manifest.version,'4.4.2');
   for (const mode of ['username','password','fill','otp','register','update','form','occupied','page']) {
     const nodes={};
     for (const [,id] of html.matchAll(/id="(\w+)"/g)) nodes[id]={id,classList:{add(){}}};
@@ -247,7 +247,7 @@ async function checkDispatch() {
   assert.equal(JSON.stringify(received),JSON.stringify([{action:'otp',target:url.origin}]));
   let badge;
   env.chrome.action={setBadgeText:async obj=>{badge=obj.text},setBadgeBackgroundColor:async()=>{},setTitle:async()=>{}};
-  for(const [result,expected] of [['ok','✓'],['opened','→'],['page','!']]){
+  for(const [result,expected] of [['ok','✓'],['opened','→'],['page','!'],['manual','→'],['verify','→'],['cancelled','']]){
     await env.show(tab.id,result);
     assert.equal(badge,expected);
   }

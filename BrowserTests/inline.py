@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as work,sync_playwright() as p:
     ctx=p.chromium.launch_persistent_context(work+'/profile',channel='chromium',headless=True,
         args=['--disable-extensions-except='+str(d),'--load-extension='+str(d)])
     w=ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event('serviceworker',timeout=15000)
-    w.evaluate("""()=>{self.calls=[];chrome.runtime.sendNativeMessage=async(h,m)=>{calls.push(m);if(m.action)return {status:'opened'};return {submit:m.submit==='confirm'&&!self.legacy?'confirmed':undefined,origin:m.origin,status:'ok',login:m.picker==='list'?'alternate':'sample',password:'demo'}}}""")
+    w.evaluate("""()=>{self.calls=[];chrome.runtime.sendNativeMessage=async(h,m)=>{calls.push(m);if(self.hold)await new Promise(done=>self.resume=done);if(m.action)return {status:'opened'};return {submit:m.submit==='confirm'&&!self.legacy?'confirmed':undefined,origin:m.origin,status:'ok',login:m.picker==='list'?'alternate':'sample',password:'demo'}}}""")
     w.evaluate("""()=>{chrome.runtime.connectNative=host=>{
       let onmessage,closed;
       return {onMessage:{addListener(fn){onmessage=fn},removeListener(){}},
@@ -140,6 +140,33 @@ with tempfile.TemporaryDirectory() as work,sync_playwright() as p:
     check_login("f.append(b.cloneNode(true))",0)
     check_login("f.oninput=()=>f.action='/changed'",0)
     check_login("f.oninput=()=>b.replaceWith(b.cloneNode(true))",0)
+    check_login("f.oninput=()=>{f.oninput=null;setTimeout(()=>f.requestSubmit(),35)}",1)
+    check_login("f.oninput=()=>setTimeout(()=>f.append('请填写验证码'),35)",0)
+    check_login("f.oninput=()=>setTimeout(()=>b.disabled=true,35)",0)
+    check_login("f.oninput=()=>setTimeout(()=>f.action='/new',35)",0)
+    check_login("b.disabled=true;f.oninput=()=>setTimeout(()=>b.disabled=false,35)",1)
+    check_login("b.onclick=e=>e.preventDefault()",0)
+    print('Deferred submission, validation and delayed challenges OK')
+    for cancel in ['close','escape','change']:
+        card()
+        w.evaluate("self.hold=true;self.resume=null")
+        page.mouse.click(645,44)
+        for _ in range(100):
+            if w.evaluate("!!self.resume"):break
+            page.wait_for_timeout(30)
+        assert w.evaluate("!!self.resume")
+        if cancel=='close': page.mouse.click(694,44)
+        elif cancel=='escape': page.keyboard.press('Escape')
+        else: page.locator('form').evaluate("f=>f.action='/replaced'")
+        w.evaluate("self.hold=false;self.resume()")
+        for _ in range(100):
+            if w.evaluate("running.size===0"):break
+            page.wait_for_timeout(30)
+        assert w.evaluate("running.size===0")
+        expect(user).to_have_value('')
+        expect(page.locator('input[type=password]')).to_have_value('')
+        assert page.evaluate("window.submits")==0
+    print('Cancelled requests and changed targets never receive late fills OK')
     w.evaluate("self.legacy=true")
     check_login("b.textContent='Sign On'",0)
     print('One submission only, challenge, staged login, ambiguous or changed forms and old bridge OK')

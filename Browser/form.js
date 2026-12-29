@@ -1,5 +1,7 @@
 // Runs in the top document's isolated world. Only a confirmed two-field login may click once.
-function fillPage(origin, token, account, mode = "fill", login = false) {
+function fillPage(origin, token, account, mode = "fill", login = false, request = null) {
+  const cancelled=()=>request!=null && globalThis.kpRequest!==request;
+  if(cancelled()) return 'cancelled';
   const previous = globalThis.kpPending;
   if (previous && mode !== "scan" && mode !== 'hint' && mode !== 'suggest') previous.cancel();
   if (window !== top || location.protocol !== 'https:' || location.origin !== origin ||
@@ -48,6 +50,7 @@ function fillPage(origin, token, account, mode = "fill", login = false) {
     if (mode==='scan') return 'otp';
     if (mode!=='otpFill') return 'form';
     if (!account) return arm({code,form:parent,kind:mode});
+    if (previous && (previous.base!==document.baseURI || previous.endpoint!==parent.getAttribute('action'))) return 'changed';
     if (!previous || previous.kind!==mode || previous.code!==code || previous.form!==parent ||
         previous.token!==token || performance.now()-previous.started>=60000 ||
         previous.href!==location.href || account.origin!==origin) return 'page';
@@ -114,16 +117,18 @@ function fillPage(origin, token, account, mode = "fill", login = false) {
     const options = {signal:watch.signal};
     document.addEventListener('visibilitychange',cancel,options);
     for(const event of ['pagehide','hashchange','popstate']) window.addEventListener(event,cancel,options);
-    globalThis.kpPending = {token,...binding,href:location.href,started:performance.now(),cancel};
+    globalThis.kpPending = {token,endpoint:binding.form.getAttribute('action'),base:document.baseURI,...binding,href:location.href,started:performance.now(),cancel};
     return 'ready';
   }
   // Identify the same login control before verification and after the page's input handlers.
+  let verification=false;
   function loginControl() {
     if (!login || mode!=='fill' || !user || !pass || !form.isConnected ||
         document.visibilityState!=='visible' || user.form!==form || pass.form!==form ||
         !visible(user) || !visible(pass) || !sameSite(form.getAttribute('action')) ||
         (form.target && form.target.toLowerCase()!=='_self') || document.querySelector('base[target]')) return null;
     const controls=Array.from(form.elements);
+    verification=true;
     if (controls.some(el=>el!==user && el!==pass && el.getClientRects().length &&
         (el.matches('textarea,select') || (el.matches('input') &&
         !['submit','button','reset','checkbox','radio','hidden'].includes(el.type))))) return null;
@@ -134,6 +139,7 @@ function fillPage(origin, token, account, mode = "fill", login = false) {
           /captcha|turnstile|geetest|slider.verify|verify.code|verifycode|验证码/i.test(
             [el.id,el.getAttribute('class'),el.getAttribute('alt'),el.getAttribute('src')].join(' ')) &&
           el.getClientRects().length && getComputedStyle(el).visibility==='visible')) return null;
+    verification=false;
     const actions=controls.filter(el=>el.matches('button,input') &&
       ['submit','image','button'].includes(el.type) && visible(el,true));
     const targets=actions.filter(el=>{
@@ -153,31 +159,47 @@ function fillPage(origin, token, account, mode = "fill", login = false) {
   if (!account) return arm({pass,user,form,kind,control:loginControl()});
   if (!previous || previous.href !== location.href || performance.now()-previous.started >= 60000 || token !== previous.token || pass !== previous.pass || user !== previous.user ||
       form !== previous.form || account.origin !== origin || previous.kind !== kind || (firstStep ? !account.login : !account.password)) return 'page';
+  if (previous.base!==document.baseURI || previous.endpoint!==form.getAttribute('action')) return 'changed';
   if (user && user.value && user.value !== account.login) return 'mismatch';
   const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
-  let alreadySubmitted=false;
-  const noteSubmit=()=>{alreadySubmitted=true;};
-  if(login) form.addEventListener('submit',noteSubmit,true);
-  // Set both controls before dispatching events, which can cause page scripts to rebuild the form.
-  if (user && account.login) set.call(user,account.login);
-  if (pass) set.call(pass,account.password);
-  for (const el of [user,pass]) if (el) {
-    el.dispatchEvent(new Event('input',{bubbles:true}));
-    el.dispatchEvent(new Event('change',{bubbles:true}));
+  // Keep observing while the page handles input, including deferred validation.
+  const fill=()=>{
+    if (user && account.login) set.call(user,account.login);
+    if (pass) set.call(pass,account.password);
+    for (const el of [user,pass]) if (el) {
+      el.dispatchEvent(new Event('input',{bubbles:true}));
+      el.dispatchEvent(new Event('change',{bubbles:true}));
+    }
+  };
+  if (!login) {
+    fill();
+    return firstStep ? 'named' : 'ok';
   }
-  if(login) {
-    form.removeEventListener('submit',noteSubmit,true);
-    if(alreadySubmitted) return 'submitted';
-    const current=loginControl();
-    if (!current || previous.control?.button!==current.button || previous.control.action!==current.action ||
-        location.href!==previous.href || !account.login || user.value!==account.login || pass.value!==account.password ||
-        form.matches(':invalid') || performance.now()-previous.started>=60000) return 'manual';
-    // Use the site's normal click and validation path. No retries or form.submit().
+  return (async()=>{
+    const watch=new AbortController(), opts={capture:true,signal:watch.signal};
+    let submitted=false,interrupted=false;
+    const stop=()=>{interrupted=true;};
+    document.addEventListener('submit',e=>{if(e.target===form) submitted=true;},opts);
+    for(const name of ['visibilitychange','pointerdown','keydown','pagehide','popstate','hashchange'])
+      window.addEventListener(name,stop,opts);
     globalThis.kpSubmittingForm=form;
-    try { current.button.click(); }
-    finally { delete globalThis.kpSubmittingForm; }
-    return 'submitted';
-  }
-  return firstStep ? 'named' : 'ok';
+    try {
+      fill();
+      // Never retry. Give site handlers one short window to submit or show a challenge.
+      if(!submitted) await new Promise(done=>setTimeout(done,140));
+      if(submitted) return 'submitted';
+      if(interrupted || cancelled() || location.href!==previous.href || document.baseURI!==previous.base ||
+         previous.endpoint!==form.getAttribute('action') || performance.now()-previous.started>=60000 ||
+         !account.login || user.value!==account.login || pass.value!==account.password) return 'manual';
+      const current=loginControl();
+      if (!current) return verification?'verify':'manual';
+      if (previous.control?.button!==current.button || previous.control.action!==current.action ||
+          form.matches(':invalid')) return 'manual';
+      current.button.click();
+      return submitted?'submitted':'manual';
+    } finally {
+      watch.abort();
+      delete globalThis.kpSubmittingForm;
+    }
+  })();
 }
-
